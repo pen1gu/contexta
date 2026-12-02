@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 
 import streamlit as st
 from google.auth.exceptions import RefreshError
@@ -14,26 +16,87 @@ from contexta.auth import (
     load_credentials,
     refresh_access_token,
 )
-from contexta.face import ImageDecodeError, NoFaceError, extract_reference
+from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
 from contexta.scan import ScanResult, scan_folder
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
 
-st.set_page_config(page_title="드라이브 얼굴 검색", layout="wide")
+
+def _load_dotenv(path: Path) -> None:
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, separator, raw_value = line.partition("=")
+        key = key.strip()
+        if not separator or not key:
+            continue
+        value = raw_value.strip()
+        quoted = len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'"
+        if quoted:
+            value = value[1:-1]
+        if not quoted and "#" in value:
+            value = value.split("#", 1)[0].strip()
+        os.environ.setdefault(key, value)
 
 
-def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
-    ensure_credentials_file()
+_load_dotenv(Path(__file__).resolve().parent / ".env")
+
+
+st.set_page_config(page_title="Contexta", layout="wide")
+
+_PREP_END = 0.15
+_STAGE_VIEWS = {
+    "detector": (0.0, "얼굴 검출 모델을 준비하는 중"),
+    "recognizer": (0.04, "얼굴 인식 모델을 준비하는 중"),
+    "reference": (0.08, "기준 얼굴을 읽는 중"),
+    "drive": (0.12, "드라이브에 연결하는 중"),
+    "listing": (_PREP_END, "폴더 목록을 가져오는 중"),
+}
+
+
+def _show_stage(progress, stage: str) -> None:
+    ratio, text = _STAGE_VIEWS[stage]
+    progress.progress(ratio, text=text)
+
+
+def _fail_search(status, message: str) -> None:
+    if status is not None:
+        status.update(label="검색에 실패했습니다", state="error")
+    st.error(message)
+
+
+def _search(image_bytes: bytes, folder_id_value: str, progress) -> ScanResult:
+    prepare_models(lambda stage: _show_stage(progress, stage))
+
+    _show_stage(progress, "reference")
     reference = extract_reference(image_bytes)
+
+    _show_stage(progress, "drive")
+    ensure_credentials_file()
     service, credentials = _drive_client()
-    progress = st.progress(0.0, text="0/0")
+
+    def on_before_list() -> None:
+        _show_stage(progress, "listing")
 
     def on_progress(done: int, total: int) -> None:
-        ratio = 0.0 if total == 0 else min(done / total, 1.0)
-        progress.progress(ratio, text=f"{done:,}/{total:,}")
+        if total == 0:
+            ratio = 1.0
+        else:
+            ratio = _PREP_END + (1.0 - _PREP_END) * (done / total)
+        progress.progress(min(ratio, 1.0), text=f"사진 처리 {done}/{total}")
 
-    return scan_folder(service, credentials, folder_id_value, reference, on_progress)
+    return scan_folder(
+        service,
+        credentials,
+        folder_id_value,
+        reference,
+        on_progress,
+        on_before_list,
+    )
 
 
 def _drive_client():
@@ -82,11 +145,15 @@ def _render_result(result: ScanResult) -> None:
             st.image(match.content, caption=match.filename, width="stretch")
 
 
-st.title("구글 드라이브 얼굴 검색")
-st.caption("내 드라이브 폴더의 직계 사진을 썸네일로 비교합니다. 하위 폴더와 원본 파일은 보지 않습니다.")
+st.title("Contexta")
 
 uploaded = st.file_uploader("기준 사진", type=["jpg", "jpeg", "png", "webp"])
-folder_id = st.text_input("폴더 ID", value="1XyO51JvWUcYfT7FerDT4cAc-MOarN4XI", placeholder="드라이브 폴더 ID", key="folder_id_photo_share")
+folder_id = st.text_input(
+    "폴더 ID",
+    value=os.environ.get("DRIVE_FOLDER_ID", ""),
+    placeholder="드라이브 폴더 ID",
+    key="folder_id_photo_share",
+)
 
 if st.button("검색 시작", type="primary"):
     if uploaded is None:
@@ -94,16 +161,22 @@ if st.button("검색 시작", type="primary"):
     elif not folder_id.strip():
         st.error("폴더 ID를 입력해 주세요.")
     else:
+        status = None
         try:
-            result = _search(uploaded.getvalue(), folder_id.strip())
+            with st.status("검색 중", expanded=True) as status:
+                progress = st.progress(0.0, text="얼굴 검출 모델을 준비하는 중")
+                result = _search(uploaded.getvalue(), folder_id.strip(), progress)
+                status.update(label="검색을 마쳤습니다", state="complete")
+            _render_result(result)
         except CredentialsMissingError as error:
-            st.error(str(error))
+            _fail_search(status, str(error))
         except NoFaceError as error:
-            st.error(str(error))
+            _fail_search(status, str(error))
         except ImageDecodeError:
-            st.error("기준 사진을 열 수 없습니다. jpeg, png, webp로 다시 업로드해 주세요.")
+            _fail_search(
+                status,
+                "기준 사진을 열 수 없습니다. jpeg, png, webp로 다시 업로드해 주세요.",
+            )
         except Exception as error:
             logger.exception("검색에 실패했습니다.")
-            st.error(f"검색에 실패했습니다: {error}")
-        else:
-            _render_result(result)
+            _fail_search(status, f"검색에 실패했습니다: {error}")
