@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -92,6 +93,23 @@ def matches_target(
     return any_face_matches(distances, threshold)
 
 
+def prepare_models(on_stage: Callable[[str], None] | None = None) -> None:
+    """YuNet 검출기와 Buffalo_L 인식 모델을 순서대로 빌드한다.
+
+    각 빌드 직전에 on_stage를 호출한다. 인자는 "detector", 그다음 "recognizer"다.
+    가중치 파일은 받지 않고, 설치된 DeepFace 빌드만 호출한다.
+    """
+    if on_stage is not None:
+        on_stage("detector")
+    _configure_deepface()
+    from deepface import DeepFace
+
+    DeepFace.build_model(DETECTOR_BACKEND, task="face_detector")
+    if on_stage is not None:
+        on_stage("recognizer")
+    DeepFace.build_model(MODEL_NAME, task="facial_recognition")
+
+
 def extract_reference(image_bytes: bytes) -> ReferenceFace:
     """기준 사진에서 얼굴이 하나도 없으면 NoFaceError. 여러 장이면 가장 큰 얼굴."""
     representations = _represent(image_bytes)
@@ -133,11 +151,15 @@ def _patch_deepface_logger() -> None:
     Logger._contexta_dump_log_patched = True
 
 
-def _represent(image_bytes: bytes) -> list[dict]:
-    image = _decode_bgr(image_bytes)
+def _configure_deepface() -> None:
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
     _patch_deepface_logger()
     os.environ["yunet_score_threshold"] = str(YUNET_SCORE_THRESHOLD)
+
+
+def _represent(image_bytes: bytes) -> list[dict]:
+    image = _decode_bgr(image_bytes)
+    _configure_deepface()
     from deepface import DeepFace
 
     try:

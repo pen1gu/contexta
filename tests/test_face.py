@@ -6,10 +6,13 @@ from unittest.mock import patch
 import pytest
 
 from contexta.face import (
+    DETECTOR_BACKEND,
+    MODEL_NAME,
     NoFaceError,
     _represent,
     any_face_matches,
     is_same_person,
+    prepare_models,
     select_largest_face,
 )
 
@@ -70,3 +73,28 @@ def test_represent_이미_0_9여도_점수_기준을_0_8로_설정한다():
         else:
             os.environ["yunet_score_threshold"] = previous
     assert seen["yunet_score_threshold"] == "0.8"
+
+
+def test_prepare_models_검출_다음_인식_모델을_빌드하고_각_단계_전에_콜백한다():
+    events = []
+
+    def build_model(model_name, task="facial_recognition"):
+        events.append(("build", model_name, task))
+
+    def on_stage(stage):
+        events.append(("stage", stage))
+
+    fake_module = types.ModuleType("deepface")
+    fake_module.DeepFace = types.SimpleNamespace(build_model=build_model)
+    with (
+        patch("contexta.face._configure_deepface"),
+        patch.dict(sys.modules, {"deepface": fake_module}),
+    ):
+        prepare_models(on_stage)
+
+    assert events == [
+        ("stage", "detector"),
+        ("build", DETECTOR_BACKEND, "face_detector"),
+        ("stage", "recognizer"),
+        ("build", MODEL_NAME, "facial_recognition"),
+    ]

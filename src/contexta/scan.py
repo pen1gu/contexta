@@ -75,9 +75,12 @@ def scan_folder(
     folder_id: str,
     reference: ReferenceFace,
     on_progress: ProgressCallback,
+    on_before_list: Callable[[], None] | None = None,
 ) -> ScanResult:
     """미캐시 사진은 여덟 장씩 받아 메인 스레드에서 한 장씩 추론한다."""
     threshold = cosine_threshold()
+    if on_before_list is not None:
+        on_before_list()
     cache = _load_cache()
     files = list_image_files(service, folder_id)
     total = len(files)
