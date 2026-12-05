@@ -133,10 +133,22 @@ def _render_hub(project: Project) -> None:
             st.session_state.pop("active_project_id", None)
             st.rerun()
     with delete_column:
-        if st.button("삭제", key="delete_project", type="secondary", use_container_width=True):
-            delete_project(project.project_id)
-            st.session_state.pop("active_project_id", None)
-            st.rerun()
+        if st.session_state.get("confirm_delete") is True:
+            confirm_column, cancel_column = st.columns(2)
+            with confirm_column:
+                if st.button("확인", key="confirm_delete_yes", type="primary", use_container_width=True):
+                    delete_project(project.project_id)
+                    st.session_state.pop("active_project_id", None)
+                    st.session_state.pop("confirm_delete", None)
+                    st.rerun()
+            with cancel_column:
+                if st.button("취소", key="confirm_delete_no", type="secondary", use_container_width=True):
+                    st.session_state.pop("confirm_delete", None)
+                    st.rerun()
+        else:
+            if st.button("삭제", key="delete_project", type="secondary", use_container_width=True):
+                st.session_state.confirm_delete = True
+                st.rerun()
 
 
 def _open_page(page_key: str) -> None:
