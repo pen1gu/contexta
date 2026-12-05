@@ -52,17 +52,23 @@ def render() -> None:
         else:
             try:
                 result = _search(uploaded.getvalue(), folder_id.strip())
+                st.session_state.search_result = result
             except CredentialsMissingError as error:
                 st.error(str(error))
+                st.session_state.pop("search_result", None)
             except NoFaceError as error:
                 st.error(str(error))
+                st.session_state.pop("search_result", None)
             except ImageDecodeError:
                 st.error("기준 사진을 열 수 없습니다. jpeg, png, webp로 다시 업로드해 주세요.")
+                st.session_state.pop("search_result", None)
             except Exception as error:
                 logger.exception("검색에 실패했습니다.")
                 st.error(f"검색에 실패했습니다: {error}")
-            else:
-                _render_result(result)
+                st.session_state.pop("search_result", None)
+
+    if "search_result" in st.session_state:
+        _render_result(st.session_state.search_result)
 
 
 def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
