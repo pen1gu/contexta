@@ -15,7 +15,7 @@ from contexta.auth import (
     load_credentials,
     refresh_access_token,
 )
-from contexta.face import ImageDecodeError, NoFaceError, extract_reference
+from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
 from contexta.scan import ScanResult, scan_folder
 
 from ui.mock_data import find_sport
@@ -72,14 +72,31 @@ def render() -> None:
 
 
 def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
+    progress = st.progress(0.0, text="모델 준비 중...")
+    _PREP_END = 0.15
+    _STAGE_VIEWS = {
+        "detector": (0.0, "얼굴 검출 모델 준비 중"),
+        "recognizer": (0.04, "얼굴 인식 모델 준비 중"),
+    }
+
+    def on_stage(stage: str) -> None:
+        if stage in _STAGE_VIEWS:
+            ratio, text = _STAGE_VIEWS[stage]
+            progress.progress(ratio, text=text)
+
+    prepare_models(on_stage)
+    progress.progress(0.08, text="기준 얼굴 읽는 중")
     ensure_credentials_file()
     reference = extract_reference(image_bytes)
+    progress.progress(0.12, text="드라이브 연결 중")
     service, credentials = _drive_client()
-    progress = st.progress(0.0, text="0/0")
 
     def on_progress(done: int, total: int) -> None:
-        ratio = 0.0 if total == 0 else min(done / total, 1.0)
-        progress.progress(ratio, text=f"{done:,}/{total:,}")
+        if total == 0:
+            ratio = 1.0
+        else:
+            ratio = _PREP_END + (1.0 - _PREP_END) * (done / total)
+        progress.progress(min(ratio, 1.0), text=f"{done:,}/{total:,}")
 
     return scan_folder(service, credentials, folder_id_value, reference, on_progress)
 
