@@ -201,7 +201,7 @@ def test_save_imported_game_가져온_선택을_덮고_직접_추가한_선수�
     assert loaded[0].highlight_ids == ("30",)
     assert loaded[0].roster == (duplicate, manual)
     assert manual.person_id.startswith("manual:")
-    assert loaded[0].selected_people == (manual.person_id, "999")
+    assert loaded[0].selected_people == (manual.person_id,)
     assert loaded[0].name == "봄 리그"
     assert loaded[1] == other
 

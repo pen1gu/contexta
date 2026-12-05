@@ -128,14 +128,19 @@ def save_imported_game(
             for person in project.roster
             if person.person_id.startswith(_MANUAL_PERSON_PREFIX)
         )
+        new_roster = _unique_roster((*imported, *manual))
+        roster_ids = {person.person_id for person in new_roster}
+        filtered_people = tuple(
+            person_id for person_id in project.selected_people if person_id in roster_ids
+        )
         return Project(
             project_id=project.project_id,
             name=project.name,
             sport_id=project.sport_id,
             highlight_ids=tuple(highlight_ids),
-            selected_people=project.selected_people,
+            selected_people=filtered_people,
             timeline=tuple(timeline),
-            roster=_unique_roster((*imported, *manual)),
+            roster=new_roster,
         )
 
     return _update_project(project_id, path, change)
