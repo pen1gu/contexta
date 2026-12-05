@@ -4,12 +4,31 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROJECTS_PATH = PROJECT_ROOT / ".cache" / "projects.json"
+_MANUAL_PERSON_PREFIX = "manual:"
+
+
+@dataclass(frozen=True)
+class TimelineEvent:
+    event_id: str
+    minute: str
+    half: str
+    text: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class RosterPerson:
+    person_id: str
+    team: str
+    number: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -19,6 +38,8 @@ class Project:
     sport_id: str
     highlight_ids: tuple[str, ...]
     selected_people: tuple[str, ...]
+    timeline: tuple[TimelineEvent, ...] = ()
+    roster: tuple[RosterPerson, ...] = ()
 
 
 def load_projects(*, path: Path = PROJECTS_PATH) -> tuple[Project, ...]:
@@ -60,6 +81,8 @@ def create_project(name: str, sport_id: str, *, path: Path = PROJECTS_PATH) -> P
         sport_id=sport_id,
         highlight_ids=(),
         selected_people=(),
+        timeline=(),
+        roster=(),
     )
     save_projects((*load_projects(path=path), project), path=path)
     return project
@@ -73,24 +96,84 @@ def update_selection(
     path: Path = PROJECTS_PATH,
 ) -> Project:
     """하이라이트와 인원만 바꿔 저장한다. 프로젝트가 없으면 오류로 올린다."""
-    updated: Project | None = None
-    replaced: list[Project] = []
-    for project in load_projects(path=path):
-        if project.project_id != project_id:
-            replaced.append(project)
-            continue
-        updated = Project(
+
+    def change(project: Project) -> Project:
+        return Project(
             project_id=project.project_id,
             name=project.name,
             sport_id=project.sport_id,
             highlight_ids=tuple(highlight_ids),
             selected_people=tuple(selected_people),
+            timeline=project.timeline,
+            roster=project.roster,
         )
-        replaced.append(updated)
-    if updated is None:
-        raise RuntimeError("프로젝트를 찾지 못했습니다.")
-    save_projects(tuple(replaced), path=path)
-    return updated
+
+    return _update_project(project_id, path, change)
+
+
+def save_imported_game(
+    project_id: str,
+    timeline: tuple[TimelineEvent, ...] | list[TimelineEvent],
+    highlight_ids: tuple[str, ...] | list[str],
+    roster: tuple[RosterPerson, ...] | list[RosterPerson],
+    *,
+    path: Path = PROJECTS_PATH,
+) -> Project:
+    """타임라인, 하이라이트, 명단을 한 번에 저장한다. 직접 추가한 선수는 남긴다."""
+
+    def change(project: Project) -> Project:
+        imported = _unique_roster(tuple(roster))
+        manual = tuple(
+            person
+            for person in project.roster
+            if person.person_id.startswith(_MANUAL_PERSON_PREFIX)
+        )
+        return Project(
+            project_id=project.project_id,
+            name=project.name,
+            sport_id=project.sport_id,
+            highlight_ids=tuple(highlight_ids),
+            selected_people=project.selected_people,
+            timeline=tuple(timeline),
+            roster=_unique_roster((*imported, *manual)),
+        )
+
+    return _update_project(project_id, path, change)
+
+
+def add_roster_person(
+    project_id: str,
+    team: str,
+    number: str,
+    name: str,
+    *,
+    path: Path = PROJECTS_PATH,
+) -> Project:
+    """팀, 등번호, 이름을 명단에 한 명 붙인다."""
+    cleaned_team = team.strip()
+    cleaned_number = number.strip()
+    cleaned_name = name.strip()
+    if not cleaned_team or not cleaned_number or not cleaned_name:
+        raise RuntimeError("팀, 등번호, 이름을 입력해 주세요.")
+    person = RosterPerson(
+        person_id=f"{_MANUAL_PERSON_PREFIX}{uuid.uuid4().hex}",
+        team=cleaned_team,
+        number=cleaned_number,
+        name=cleaned_name,
+    )
+
+    def change(project: Project) -> Project:
+        return Project(
+            project_id=project.project_id,
+            name=project.name,
+            sport_id=project.sport_id,
+            highlight_ids=project.highlight_ids,
+            selected_people=project.selected_people,
+            timeline=project.timeline,
+            roster=(*project.roster, person),
+        )
+
+    return _update_project(project_id, path, change)
 
 
 def delete_project(project_id: str, *, path: Path = PROJECTS_PATH) -> None:
@@ -102,6 +185,36 @@ def delete_project(project_id: str, *, path: Path = PROJECTS_PATH) -> None:
     save_projects(remaining, path=path)
 
 
+def _update_project(
+    project_id: str,
+    path: Path,
+    change: Callable[[Project], Project],
+) -> Project:
+    updated: Project | None = None
+    replaced: list[Project] = []
+    for project in load_projects(path=path):
+        if project.project_id != project_id:
+            replaced.append(project)
+            continue
+        updated = change(project)
+        replaced.append(updated)
+    if updated is None:
+        raise RuntimeError("프로젝트를 찾지 못했습니다.")
+    save_projects(tuple(replaced), path=path)
+    return updated
+
+
+def _unique_roster(people: tuple[RosterPerson, ...]) -> tuple[RosterPerson, ...]:
+    seen: set[str] = set()
+    unique: list[RosterPerson] = []
+    for person in people:
+        if person.person_id in seen:
+            continue
+        seen.add(person.person_id)
+        unique.append(person)
+    return tuple(unique)
+
+
 def _document(projects: tuple[Project, ...]) -> dict[str, list[dict[str, object]]]:
     return {
         "projects": [
@@ -111,9 +224,30 @@ def _document(projects: tuple[Project, ...]) -> dict[str, list[dict[str, object]
                 "sport_id": project.sport_id,
                 "highlight_ids": list(project.highlight_ids),
                 "selected_people": list(project.selected_people),
+                "timeline": [_timeline_document(event) for event in project.timeline],
+                "roster": [_roster_document(person) for person in project.roster],
             }
             for project in projects
         ]
+    }
+
+
+def _timeline_document(event: TimelineEvent) -> dict[str, str]:
+    return {
+        "event_id": event.event_id,
+        "minute": event.minute,
+        "half": event.half,
+        "text": event.text,
+        "kind": event.kind,
+    }
+
+
+def _roster_document(person: RosterPerson) -> dict[str, str]:
+    return {
+        "person_id": person.person_id,
+        "team": person.team,
+        "number": person.number,
+        "name": person.name,
     }
 
 
@@ -135,6 +269,49 @@ def _project_from_item(item: object, path: Path) -> Project:
         sport_id=_text(item, "sport_id", path),
         highlight_ids=_strings(item.get("highlight_ids"), path),
         selected_people=_strings(item.get("selected_people"), path),
+        timeline=_timeline(item, path),
+        roster=_roster(item, path),
+    )
+
+
+def _timeline(item: dict, path: Path) -> tuple[TimelineEvent, ...]:
+    if "timeline" not in item:
+        return ()
+    value = item["timeline"]
+    if not isinstance(value, list):
+        raise _format_error(path)
+    return tuple(_timeline_event(entry, path) for entry in value)
+
+
+def _timeline_event(entry: object, path: Path) -> TimelineEvent:
+    if not isinstance(entry, dict):
+        raise _format_error(path)
+    return TimelineEvent(
+        event_id=_text(entry, "event_id", path),
+        minute=_text(entry, "minute", path),
+        half=_text(entry, "half", path),
+        text=_text(entry, "text", path),
+        kind=_text(entry, "kind", path),
+    )
+
+
+def _roster(item: dict, path: Path) -> tuple[RosterPerson, ...]:
+    if "roster" not in item:
+        return ()
+    value = item["roster"]
+    if not isinstance(value, list):
+        raise _format_error(path)
+    return tuple(_roster_person(entry, path) for entry in value)
+
+
+def _roster_person(entry: object, path: Path) -> RosterPerson:
+    if not isinstance(entry, dict):
+        raise _format_error(path)
+    return RosterPerson(
+        person_id=_text(entry, "person_id", path),
+        team=_text(entry, "team", path),
+        number=_text(entry, "number", path),
+        name=_text(entry, "name", path),
     )
 
 
