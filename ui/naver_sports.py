@@ -216,15 +216,16 @@ def _relay_events(payload: object) -> list[tuple[int, TimelineEvent]]:
         if not isinstance(item, dict):
             raise _format_error()
         number = _event_no(item.get("no"))
-        events.append((number, _timeline_event(item, number)))
+        half = _clock_text(item, "half")
+        events.append((number, _timeline_event(item, number, half)))
     return events
 
 
-def _timeline_event(item: dict[str, object], number: int) -> TimelineEvent:
+def _timeline_event(item: dict[str, object], number: int, half: str) -> TimelineEvent:
     return TimelineEvent(
-        event_id=str(number),
+        event_id=f"{half}_{number}",
         minute=_clock_text(item, "time"),
-        half=_clock_text(item, "half"),
+        half=half,
         text=_exact_text(item, "text"),
         kind=_exact_text(item, "eventType"),
     )
