@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CACHE_PATH = PROJECT_ROOT / ".cache" / "embeddings.json"
 DOWNLOAD_BATCH_SIZE = 8
+CACHE_SAVE_INTERVAL = 100
 SUPPORTED_MIME_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 ProgressCallback = Callable[[int, int], None]
 
@@ -63,6 +64,7 @@ class _ScanState:
     tally: _Tally = field(default_factory=_Tally)
     gallery: list[_GalleryItem] = field(default_factory=list)
     pending: list[dict] = field(default_factory=list)
+    writes_since_save: int = 0
 
 
 def cache_key(file_id: str, md5_checksum: str) -> str:
@@ -107,6 +109,9 @@ def scan_folder(
         total=total,
         on_progress=on_progress,
     )
+    if state.writes_since_save > 0:
+        _save_cache(cache)
+        state.writes_since_save = 0
     _fill_match_thumbnails(state, credentials)
     matches = [
         MatchThumbnail(filename=item.filename, content=item.content)
@@ -197,7 +202,6 @@ def _flush_pending(
         credentials,
         [(item["id"], item["thumbnailLink"]) for item in state.pending],
     )
-    wrote = False
     for item in state.pending:
         payload = downloaded.get(item["id"])
         if isinstance(payload, bytes) and payload:
@@ -208,7 +212,7 @@ def _flush_pending(
                 state.tally.errors += 1
             else:
                 cache[cache_key(item["id"], str(item.get("md5Checksum") or ""))] = embeddings
-                wrote = True
+                state.writes_since_save += 1
                 try:
                     _apply_embeddings(
                         state,
@@ -226,8 +230,9 @@ def _flush_pending(
             _log_file("썸네일을 받지 못했습니다.", item, error)
             state.tally.errors += 1
         _advance(state, total, on_progress)
-    if wrote:
+    if state.writes_since_save >= CACHE_SAVE_INTERVAL:
         _save_cache(cache)
+        state.writes_since_save = 0
     state.pending.clear()
 
 

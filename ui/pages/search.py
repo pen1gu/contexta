@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 import streamlit as st
 from google.auth.exceptions import RefreshError
@@ -14,7 +15,7 @@ from contexta.auth import (
     load_credentials,
     refresh_access_token,
 )
-from contexta.face import ImageDecodeError, NoFaceError, extract_reference
+from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
 from contexta.scan import ScanResult, scan_folder
 
 from ui.mock_data import find_sport
@@ -38,7 +39,7 @@ def render() -> None:
     uploaded = st.file_uploader("기준 사진", type=["jpg", "jpeg", "png", "webp"])
     folder_id = st.text_input(
         "폴더 ID",
-        value="1XyO51JvWUcYfT7FerDT4cAc-MOarN4XI",
+        value=os.environ.get("DRIVE_FOLDER_ID", ""),
         placeholder="드라이브 폴더 ID",
         key="folder_id_photo_share",
     )
@@ -51,28 +52,51 @@ def render() -> None:
         else:
             try:
                 result = _search(uploaded.getvalue(), folder_id.strip())
+                st.session_state.search_result = result
             except CredentialsMissingError as error:
                 st.error(str(error))
+                st.session_state.pop("search_result", None)
             except NoFaceError as error:
                 st.error(str(error))
+                st.session_state.pop("search_result", None)
             except ImageDecodeError:
                 st.error("기준 사진을 열 수 없습니다. jpeg, png, webp로 다시 업로드해 주세요.")
+                st.session_state.pop("search_result", None)
             except Exception as error:
                 logger.exception("검색에 실패했습니다.")
                 st.error(f"검색에 실패했습니다: {error}")
-            else:
-                _render_result(result)
+                st.session_state.pop("search_result", None)
+
+    if "search_result" in st.session_state:
+        _render_result(st.session_state.search_result)
 
 
 def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
+    progress = st.progress(0.0, text="모델 준비 중...")
+    _PREP_END = 0.15
+    _STAGE_VIEWS = {
+        "detector": (0.0, "얼굴 검출 모델 준비 중"),
+        "recognizer": (0.04, "얼굴 인식 모델 준비 중"),
+    }
+
+    def on_stage(stage: str) -> None:
+        if stage in _STAGE_VIEWS:
+            ratio, text = _STAGE_VIEWS[stage]
+            progress.progress(ratio, text=text)
+
+    prepare_models(on_stage)
+    progress.progress(0.08, text="기준 얼굴 읽는 중")
     ensure_credentials_file()
     reference = extract_reference(image_bytes)
+    progress.progress(0.12, text="드라이브 연결 중")
     service, credentials = _drive_client()
-    progress = st.progress(0.0, text="0/0")
 
     def on_progress(done: int, total: int) -> None:
-        ratio = 0.0 if total == 0 else min(done / total, 1.0)
-        progress.progress(ratio, text=f"{done:,}/{total:,}")
+        if total == 0:
+            ratio = 1.0
+        else:
+            ratio = _PREP_END + (1.0 - _PREP_END) * (done / total)
+        progress.progress(min(ratio, 1.0), text=f"{done:,}/{total:,}")
 
     return scan_folder(service, credentials, folder_id_value, reference, on_progress)
 

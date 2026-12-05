@@ -228,13 +228,13 @@ def test_load_game_가져오기가_실패하면_한국어_오류():
 def test_game_from_payloads_전반_1번이_후반_추가시간보다_앞이다():
     loaded = game_from_payloads(_GAME, _LINEUP, _FIRST_HALF, _SECOND_HALF)
     assert [event.event_id for event in loaded.timeline] == [
-        "1",
-        "5",
-        "30",
-        "40",
-        "50",
-        "60",
-        "67",
+        "1_1",
+        "1_5",
+        "2_30",
+        "2_40",
+        "2_50",
+        "2_60",
+        "2_67",
     ]
     assert loaded.timeline[0].half == "1"
     assert loaded.timeline[0].minute == "1'"
@@ -254,7 +254,7 @@ def test_game_from_payloads_골_세_건과_경고를_하이라이트로_고른�
     ]
     assert len(cards) == 1
     assert "박민재" in cards[0].text
-    assert loaded.highlight_ids == ("5", "30", "40", "50", "60")
+    assert loaded.highlight_ids == ("1_5", "2_30", "2_40", "2_50", "2_60")
 
 
 def test_game_from_payloads_교체_문장에_들어간_선수와_나간_선수가_있다():
@@ -262,7 +262,7 @@ def test_game_from_payloads_교체_문장에_들어간_선수와_나간_선수�
     changes = [event for event in loaded.timeline if event.kind == "CH"]
     assert len(changes) == 1
     assert changes[0].text == "제주SK FC - 김재민 in / 강동휘 out"
-    assert "60" in loaded.highlight_ids
+    assert "2_60" in loaded.highlight_ids
 
 
 def test_game_from_payloads_양_팀_1번은_다른_선수다():
@@ -300,7 +300,7 @@ def test_game_from_payloads_퇴장도_하이라이트로_고른다():
     }
     second = {"result": {"textRelayData": {"textRelays": []}}}
     loaded = game_from_payloads(_GAME, _LINEUP, first, second)
-    assert loaded.highlight_ids == ("9",)
+    assert loaded.highlight_ids == ("2_9",)
     assert loaded.timeline[0].kind == "RC"
 
 
