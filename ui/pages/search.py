@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 import streamlit as st
 from google.auth.exceptions import RefreshError
@@ -38,7 +39,7 @@ def render() -> None:
     uploaded = st.file_uploader("기준 사진", type=["jpg", "jpeg", "png", "webp"])
     folder_id = st.text_input(
         "폴더 ID",
-        value="1XyO51JvWUcYfT7FerDT4cAc-MOarN4XI",
+        value=os.environ.get("DRIVE_FOLDER_ID", ""),
         placeholder="드라이브 폴더 ID",
         key="folder_id_photo_share",
     )
