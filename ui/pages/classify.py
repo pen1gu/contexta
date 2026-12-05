@@ -1,29 +1,43 @@
-"""고른 종목의 하이라이트와 인원을 카드로 모은다."""
+"""프로젝트의 하이라이트와 인원을 고른다."""
 
 from __future__ import annotations
 
 import streamlit as st
 
 from ui.mock_data import Sport, find_sport
+from ui.projects import Project, find_project, update_selection
+from ui.routing import home_page
 
 
 def render() -> None:
+    project = _current_project()
+    if project is None:
+        _go_home()
+        return
     st.title("사진 분류")
-    sport_id = st.session_state.get("selected_sport_id")
-    sport = find_sport(sport_id if isinstance(sport_id, str) else None)
+    st.caption(project.name)
+    sport = find_sport(project.sport_id)
     if sport is None:
-        st.info("종목 선택에서 하이라이트와 인원을 고르면 여기에 모입니다.")
+        st.info("종목을 찾지 못했습니다.")
         return
     _render_sport(sport)
-    _render_highlights(sport)
-    _render_people(sport)
+    _render_timeline(project, sport)
+    _render_people(project, sport)
 
 
-def _id_list(key: str) -> list[str]:
-    value = st.session_state.get(key) or []
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, str)]
+def _current_project() -> Project | None:
+    project_id = st.session_state.get("active_project_id")
+    if not isinstance(project_id, str):
+        return None
+    return find_project(project_id)
+
+
+def _go_home() -> None:
+    target = home_page()
+    if target is None:
+        st.error("이동할 화면을 찾지 못했습니다.")
+        return
+    st.switch_page(target)
 
 
 def _render_sport(sport: Sport) -> None:
@@ -32,28 +46,63 @@ def _render_sport(sport: Sport) -> None:
         st.subheader(sport.name)
 
 
-def _render_highlights(sport: Sport) -> None:
-    chosen = set(_id_list("highlight_ids"))
-    labels = [entry.label for entry in sport.timeline if entry.entry_id in chosen]
-    with st.container(border=True, key="card_classify_highlights"):
-        st.subheader("하이라이트")
-        if not labels:
-            st.info("선택한 하이라이트가 없습니다.")
-            return
-        for label in labels:
-            st.markdown(
-                f"<p class=\"contexta-line\"><span class=\"contexta-dot\"></span>{label}</p>",
-                unsafe_allow_html=True,
-            )
+def _render_timeline(project: Project, sport: Sport) -> None:
+    chosen = set(project.highlight_ids)
+    with st.container(border=True, key="card_timeline"):
+        st.subheader("타임라인")
+        for entry in sport.timeline:
+            selected = entry.entry_id in chosen
+            marker, body = st.columns([1, 16], vertical_alignment="center")
+            with marker:
+                if selected:
+                    st.markdown(
+                        "<span class=\"contexta-dot\"></span>",
+                        unsafe_allow_html=True,
+                    )
+            with body:
+                if st.button(
+                    entry.label,
+                    key=f"highlight_{entry.entry_id}",
+                    type="primary" if selected else "secondary",
+                    use_container_width=True,
+                ):
+                    _save_highlight(project, entry.entry_id)
 
 
-def _render_people(sport: Sport) -> None:
-    chosen = set(_id_list("selected_people"))
-    names = [person.name for person in sport.people if person.person_id in chosen]
-    with st.container(border=True, key="card_classify_people"):
+def _render_people(project: Project, sport: Sport) -> None:
+    chosen = set(project.selected_people)
+    with st.container(border=True, key="card_people"):
         st.subheader("인원")
-        if not names:
-            st.info("선택한 인원이 없습니다.")
-            return
-        for name in names:
-            st.write(name)
+        for person in sport.people:
+            selected = person.person_id in chosen
+            if st.button(
+                person.name,
+                key=f"person_{person.person_id}",
+                type="primary" if selected else "secondary",
+                use_container_width=True,
+            ):
+                _save_person(project, person.person_id)
+
+
+def _save_highlight(project: Project, entry_id: str) -> None:
+    update_selection(
+        project.project_id,
+        _toggled(project.highlight_ids, entry_id),
+        project.selected_people,
+    )
+    st.rerun()
+
+
+def _save_person(project: Project, person_id: str) -> None:
+    update_selection(
+        project.project_id,
+        project.highlight_ids,
+        _toggled(project.selected_people, person_id),
+    )
+    st.rerun()
+
+
+def _toggled(current: tuple[str, ...], item_id: str) -> tuple[str, ...]:
+    if item_id in current:
+        return tuple(current_id for current_id in current if current_id != item_id)
+    return (*current, item_id)

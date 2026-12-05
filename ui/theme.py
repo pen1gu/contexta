@@ -72,6 +72,35 @@ a[data-testid="stTopNavLink"][aria-current="page"] {
     background: #eb6834;
     flex: 0 0 auto;
 }
+
+[class*="st-key-card_sport_"] {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    height: 268px !important;
+    min-height: 268px !important;
+    max-height: 268px !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+[class*="st-key-card_sport_"] > [data-testid="stElementContainer"]:first-child {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+}
+
+[class*="st-key-card_sport_"] [data-testid="stHeading"] h3 {
+    box-sizing: border-box !important;
+    height: 196px !important;
+    min-height: 196px !important;
+    max-height: 196px !important;
+    overflow: hidden !important;
+}
+
+[class*="st-key-card_sport_"] > [data-testid="stElementContainer"]:last-child {
+    margin-top: auto !important;
+    flex: 0 0 auto !important;
+}
 </style>
 """
 

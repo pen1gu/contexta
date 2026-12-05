@@ -17,11 +17,22 @@ from contexta.auth import (
 from contexta.face import ImageDecodeError, NoFaceError, extract_reference
 from contexta.scan import ScanResult, scan_folder
 
+from ui.mock_data import find_sport
+from ui.projects import Project, find_project
+from ui.routing import home_page
+
 logger = logging.getLogger(__name__)
 
 
 def render() -> None:
+    project = _current_project()
+    if project is None:
+        _go_home()
+        return
     st.title("구글 드라이브 얼굴 검색")
+    sport = find_sport(project.sport_id)
+    sport_name = sport.name if sport is not None else "종목을 찾지 못했습니다."
+    st.caption(f"{project.name} · {sport_name}")
     st.caption("내 드라이브 폴더의 직계 사진을 썸네일로 비교합니다. 하위 폴더와 원본 파일은 보지 않습니다.")
 
     uploaded = st.file_uploader("기준 사진", type=["jpg", "jpeg", "png", "webp"])
@@ -110,3 +121,18 @@ def _render_result(result: ScanResult) -> None:
     for index, match in enumerate(result.matches):
         with columns[index % 4]:
             st.image(match.content, caption=match.filename, width="stretch")
+
+
+def _current_project() -> Project | None:
+    project_id = st.session_state.get("active_project_id")
+    if not isinstance(project_id, str):
+        return None
+    return find_project(project_id)
+
+
+def _go_home() -> None:
+    target = home_page()
+    if target is None:
+        st.error("이동할 화면을 찾지 못했습니다.")
+        return
+    st.switch_page(target)
