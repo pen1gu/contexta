@@ -76,13 +76,6 @@ def render() -> None:
                 except ImageDecodeError:
                     st.error("기준 사진을 열 수 없습니다. jpeg, png, webp로 다시 업로드해 주세요.")
                     st.session_state.pop("search_result", None)
-                except MemoryError:
-                    st.error(
-                        "메모리가 부족하여 검색할 수 없습니다. "
-                        "서버 메모리가 제한되어 있습니다. 로컬 환경에서 실행해 주세요."
-                    )
-                    st.session_state.pop("search_result", None)
-                    logger.exception("메모리 부족으로 검색 실패")
                 except Exception as error:
                     logger.exception("검색에 실패했습니다.")
                     st.error(f"검색에 실패했습니다: {error}")
@@ -107,8 +100,6 @@ def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
 
     try:
         prepare_models(on_stage)
-    except MemoryError:
-        raise
     except Exception as error:
         logger.exception("모델 준비 실패")
         raise RuntimeError(f"얼굴 인식 모델을 준비하지 못했습니다: {error}")
@@ -119,8 +110,6 @@ def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
     try:
         reference = extract_reference(image_bytes)
     except (NoFaceError, ImageDecodeError):
-        raise
-    except MemoryError:
         raise
     except Exception as error:
         logger.exception("기준 얼굴 추출 실패")
@@ -138,8 +127,6 @@ def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
 
     try:
         return scan_folder(service, credentials, folder_id_value, reference, on_progress)
-    except MemoryError:
-        raise
     except Exception as error:
         logger.exception("폴더 스캔 실패")
         raise RuntimeError(f"폴더를 스캔하지 못했습니다: {error}")
