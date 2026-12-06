@@ -14,7 +14,9 @@ from contexta.auth import (
     ensure_credentials_file,
     load_credentials,
     refresh_access_token,
+    CREDENTIALS_PATH,
 )
+from contexta.drive import parse_folder_id
 from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
 from contexta.scan import ScanResult, scan_folder
 
@@ -30,49 +32,68 @@ def render() -> None:
     if project is None:
         _go_home()
         return
-    st.title("구글 드라이브 얼굴 검색")
+    st.title("사진 검색")
     sport = find_sport(project.sport_id)
     sport_name = sport.name if sport is not None else "종목을 찾지 못했습니다."
     st.caption(f"{project.name} · {sport_name}")
+    
+    _render_google_status()
+    
     st.caption("내 드라이브 폴더의 직계 사진을 썸네일로 비교합니다. 하위 폴더와 원본 파일은 보지 않습니다.")
 
-    uploaded = st.file_uploader("기준 사진", type=["jpg", "jpeg", "png", "webp"])
-    folder_id = st.text_input(
-        "폴더 ID",
+    uploaded = st.file_uploader(
+        "기준 사진",
+        type=["jpg", "jpeg", "png", "webp"],
+        help="얼굴이 잘 보이는 사진을 업로드하세요 (최대 200MB)"
+    )
+    folder_input = st.text_input(
+        "폴더 ID 또는 URL",
         value=os.environ.get("DRIVE_FOLDER_ID", ""),
-        placeholder="드라이브 폴더 ID",
+        placeholder="1a2b3c4d5e6f 또는 https://drive.google.com/drive/folders/...",
         key="folder_id_photo_share",
+        help="구글 드라이브 폴더 ID 또는 전체 URL을 입력하세요"
     )
 
     if st.button("검색 시작", type="primary"):
         if uploaded is None:
             st.error("기준 사진을 업로드해 주세요.")
-        elif not folder_id.strip():
-            st.error("폴더 ID를 입력해 주세요.")
+        elif not folder_input.strip():
+            st.error("폴더 ID 또는 URL을 입력해 주세요.")
         else:
-            try:
-                result = _search(uploaded.getvalue(), folder_id.strip())
-                st.session_state.search_result = result
-            except CredentialsMissingError as error:
-                st.error(str(error))
-                st.session_state.pop("search_result", None)
-            except NoFaceError as error:
-                st.error(str(error))
-                st.session_state.pop("search_result", None)
-            except ImageDecodeError:
-                st.error("기준 사진을 열 수 없습니다. jpeg, png, webp로 다시 업로드해 주세요.")
-                st.session_state.pop("search_result", None)
-            except Exception as error:
-                logger.exception("검색에 실패했습니다.")
-                st.error(f"검색에 실패했습니다: {error}")
-                st.session_state.pop("search_result", None)
+            folder_id = parse_folder_id(folder_input)
+            if not folder_id:
+                st.error("올바른 폴더 ID 또는 URL을 입력해 주세요.")
+            else:
+                try:
+                    result = _search(uploaded.getvalue(), folder_id)
+                    st.session_state.search_result = result
+                except CredentialsMissingError as error:
+                    st.error(str(error))
+                    st.session_state.pop("search_result", None)
+                except NoFaceError as error:
+                    st.error(str(error))
+                    st.session_state.pop("search_result", None)
+                except ImageDecodeError:
+                    st.error("기준 사진을 열 수 없습니다. jpeg, png, webp로 다시 업로드해 주세요.")
+                    st.session_state.pop("search_result", None)
+                except MemoryError:
+                    st.error(
+                        "메모리가 부족하여 검색할 수 없습니다. "
+                        "서버 메모리가 제한되어 있습니다. 로컬 환경에서 실행해 주세요."
+                    )
+                    st.session_state.pop("search_result", None)
+                    logger.exception("메모리 부족으로 검색 실패")
+                except Exception as error:
+                    logger.exception("검색에 실패했습니다.")
+                    st.error(f"검색에 실패했습니다: {error}")
+                    st.session_state.pop("search_result", None)
 
     if "search_result" in st.session_state:
         _render_result(st.session_state.search_result)
 
 
 def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
-    progress = st.progress(0.0, text="모델 준비 중...")
+    progress = st.progress(0.0, text="모델 준비 중")
     _PREP_END = 0.15
     _STAGE_VIEWS = {
         "detector": (0.0, "얼굴 검출 모델 준비 중"),
@@ -84,10 +105,27 @@ def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
             ratio, text = _STAGE_VIEWS[stage]
             progress.progress(ratio, text=text)
 
-    prepare_models(on_stage)
+    try:
+        prepare_models(on_stage)
+    except MemoryError:
+        raise
+    except Exception as error:
+        logger.exception("모델 준비 실패")
+        raise RuntimeError(f"얼굴 인식 모델을 준비하지 못했습니다: {error}")
+    
     progress.progress(0.08, text="기준 얼굴 읽는 중")
     ensure_credentials_file()
-    reference = extract_reference(image_bytes)
+    
+    try:
+        reference = extract_reference(image_bytes)
+    except (NoFaceError, ImageDecodeError):
+        raise
+    except MemoryError:
+        raise
+    except Exception as error:
+        logger.exception("기준 얼굴 추출 실패")
+        raise RuntimeError(f"기준 얼굴을 추출하지 못했습니다: {error}")
+    
     progress.progress(0.12, text="드라이브 연결 중")
     service, credentials = _drive_client()
 
@@ -98,7 +136,13 @@ def _search(image_bytes: bytes, folder_id_value: str) -> ScanResult:
             ratio = _PREP_END + (1.0 - _PREP_END) * (done / total)
         progress.progress(min(ratio, 1.0), text=f"{done:,}/{total:,}")
 
-    return scan_folder(service, credentials, folder_id_value, reference, on_progress)
+    try:
+        return scan_folder(service, credentials, folder_id_value, reference, on_progress)
+    except MemoryError:
+        raise
+    except Exception as error:
+        logger.exception("폴더 스캔 실패")
+        raise RuntimeError(f"폴더를 스캔하지 못했습니다: {error}")
 
 
 def _drive_client():
@@ -152,6 +196,18 @@ def _current_project() -> Project | None:
     if not isinstance(project_id, str):
         return None
     return find_project(project_id)
+
+
+def _render_google_status() -> None:
+    """Google credentials 상태를 표시한다."""
+    if CREDENTIALS_PATH.is_file():
+        st.success("✓ Google Drive 연결됨")
+    else:
+        st.warning(
+            "⚠ Google Drive 미연결: credentials.json이 프로젝트 루트에 없습니다. "
+            "Google Cloud에서 Drive API를 활성화하고, OAuth 클라이언트를 데스크톱 앱으로 만든 뒤 "
+            "받은 JSON을 루트의 credentials.json으로 저장해 주세요."
+        )
 
 
 def _go_home() -> None:

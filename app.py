@@ -58,6 +58,10 @@ if isinstance(active_project_id, str):
     bind_targets({"classify": classify_page, "search": search_page})
 else:
     bind_targets({})
+    if st.query_params.get("page") in ("classify", "search"):
+        st.query_params.clear()
+        st.info("먼저 프로젝트를 선택해 주세요.")
+        st.switch_page(home_page)
 
 navigation = st.navigation(pages, position="top")
 navigation.run()

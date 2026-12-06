@@ -95,11 +95,35 @@ a[data-testid="stTopNavLink"][aria-current="page"] {
     min-height: 196px !important;
     max-height: 196px !important;
     overflow: hidden !important;
+    word-break: keep-all !important;
+    overflow-wrap: break-word !important;
 }
 
 [class*="st-key-card_sport_"] > [data-testid="stElementContainer"]:last-child {
     margin-top: auto !important;
     flex: 0 0 auto !important;
+}
+
+[data-testid="stTextInput"] input {
+    border: 1px solid #cbd5e1 !important;
+    background-color: #ffffff !important;
+}
+
+[data-testid="stTextInput"] input:focus {
+    border-color: #6366f1 !important;
+    box-shadow: 0 0 0 1px #6366f1 !important;
+}
+
+h1 {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: keep-all !important;
+}
+
+[data-testid="stCaptionContainer"] {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: keep-all !important;
 }
 </style>
 """

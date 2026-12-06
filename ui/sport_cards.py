@@ -12,7 +12,7 @@ def render_sport_cards() -> None:
     search_query = st.text_input(
         "종목 검색",
         value="",
-        placeholder="종목 이름으로 검색...",
+        placeholder="종목 이름으로 검색",
         key="sport_search_query",
     )
     
@@ -27,9 +27,9 @@ def render_sport_cards() -> None:
     
     st.caption(f"{len(filtered_sports)}개 종목")
     
-    for start in range(0, len(filtered_sports), 8):
-        columns = st.columns(8, vertical_alignment="top")
-        for column, sport in zip(columns, filtered_sports[start : start + 8]):
+    for start in range(0, len(filtered_sports), 6):
+        columns = st.columns(6, vertical_alignment="top")
+        for column, sport in zip(columns, filtered_sports[start : start + 6]):
             with column:
                 with st.container(border=True, key=f"card_sport_{sport.sport_id}"):
                     st.subheader(sport.name)

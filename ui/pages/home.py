@@ -43,12 +43,16 @@ def _clear_draft() -> None:
 
 def _render_create() -> None:
     st.title("새 프로젝트")
-    st.text_input("이름", key="draft_name")
-    st.subheader("종목")
-    render_sport_cards()
+    st.text_input("이름", key="draft_name", max_chars=60, placeholder="프로젝트 이름 (최대 60자)")
     name = str(st.session_state.get("draft_name") or "").strip()
     sport_id = st.session_state.get("draft_sport_id")
     can_create = bool(name) and isinstance(sport_id, str) and bool(sport_id)
+    
+    if not name:
+        st.caption("프로젝트 이름을 입력해 주세요.")
+    elif not sport_id:
+        st.caption("종목을 선택해 주세요.")
+    
     make_column, cancel_column = st.columns(2)
     with make_column:
         if st.button(
@@ -63,13 +67,19 @@ def _render_create() -> None:
         if st.button("취소", key="cancel_create", type="secondary", use_container_width=True):
             st.session_state.creating_project = False
             st.rerun()
+    
+    st.subheader("종목")
+    render_sport_cards()
 
 
 def _commit_create(name: str, sport_id: str) -> None:
-    project = create_project(name, sport_id)
-    st.session_state.active_project_id = project.project_id
-    st.session_state.creating_project = False
-    st.rerun()
+    try:
+        project = create_project(name, sport_id)
+        st.session_state.active_project_id = project.project_id
+        st.session_state.creating_project = False
+        st.rerun()
+    except RuntimeError as error:
+        st.error(str(error))
 
 
 def _render_list() -> None:
@@ -134,15 +144,17 @@ def _render_hub(project: Project) -> None:
             st.rerun()
     with delete_column:
         if st.session_state.get("confirm_delete") is True:
+            st.warning(f'"{project.name}" 프로젝트를 삭제하시겠습니까?')
             confirm_column, cancel_column = st.columns(2)
             with confirm_column:
-                if st.button("확인", key="confirm_delete_yes", type="primary", use_container_width=True):
+                if st.button("삭제", key="confirm_delete_yes", type="secondary", use_container_width=True):
                     delete_project(project.project_id)
                     st.session_state.pop("active_project_id", None)
                     st.session_state.pop("confirm_delete", None)
+                    st.success(f'"{project.name}" 프로젝트를 삭제했습니다.')
                     st.rerun()
             with cancel_column:
-                if st.button("취소", key="confirm_delete_no", type="secondary", use_container_width=True):
+                if st.button("취소", key="confirm_delete_no", type="primary", use_container_width=True):
                     st.session_state.pop("confirm_delete", None)
                     st.rerun()
         else:

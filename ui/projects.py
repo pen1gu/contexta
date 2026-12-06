@@ -75,16 +75,24 @@ def find_project(project_id: str | None, *, path: Path = PROJECTS_PATH) -> Proje
 
 
 def create_project(name: str, sport_id: str, *, path: Path = PROJECTS_PATH) -> Project:
+    cleaned_name = name.strip()
+    if not cleaned_name:
+        raise RuntimeError("프로젝트 이름을 입력해 주세요.")
+    if len(cleaned_name) > 60:
+        raise RuntimeError("프로젝트 이름은 60자 이내로 입력해 주세요.")
+    existing = load_projects(path=path)
+    if any(proj.name == cleaned_name for proj in existing):
+        raise RuntimeError(f'"{cleaned_name}" 이름의 프로젝트가 이미 있습니다.')
     project = Project(
         project_id=uuid.uuid4().hex,
-        name=name,
+        name=cleaned_name,
         sport_id=sport_id,
         highlight_ids=(),
         selected_people=(),
         timeline=(),
         roster=(),
     )
-    save_projects((*load_projects(path=path), project), path=path)
+    save_projects((*existing, project), path=path)
     return project
 
 

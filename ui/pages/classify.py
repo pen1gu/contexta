@@ -70,7 +70,10 @@ def _render_timeline(project: Project) -> None:
             st.session_state.pop("naver_preview", None)
             _import_dialog(project.project_id)
         if not project.timeline:
-            st.caption("가져온 경기가 없습니다.")
+            st.info(
+                "네이버 스포츠 경기 주소로 타임라인과 명단을 불러오거나, "
+                "아래 인원 카드에서 선수를 직접 추가할 수 있습니다."
+            )
         for event in project.timeline:
             selected = event.event_id in chosen
             marker, body = st.columns([1, 16], vertical_alignment="center")
@@ -98,9 +101,9 @@ def _render_people(project: Project) -> None:
     chosen = set(project.selected_people)
     with st.container(border=True, key="card_people"):
         st.subheader("인원")
-        team = st.text_input("팀", key="manual_team")
-        number = st.text_input("등번호", key="manual_number")
-        name = st.text_input("이름", key="manual_name")
+        team = st.text_input("팀", key="manual_team", placeholder="팀 이름")
+        number = st.text_input("등번호", key="manual_number", placeholder="선수 등번호")
+        name = st.text_input("이름", key="manual_name", placeholder="선수 이름")
         if st.button("추가", key="add_person", type="secondary", use_container_width=True):
             _add_person(project, team, number, name)
         for person in project.roster:
@@ -117,12 +120,22 @@ def _render_people(project: Project) -> None:
 
 @st.dialog("직접 입력")
 def _import_dialog(project_id: str) -> None:
+    st.caption(
+        "네이버 스포츠 경기 URL을 입력하세요. "
+        "예: https://m.sports.naver.com/game/202612050426223/preview"
+    )
     url = st.text_input(
         "네이버 경기 주소",
         key="naver_game_url",
-        placeholder="https://m.sports.naver.com/game/202612050426223/preview",
+        placeholder="https://m.sports.naver.com/game/...",
     )
-    if st.button("불러오기", key="naver_fetch", type="primary", use_container_width=True):
+    if st.button(
+        "불러오기",
+        key="naver_fetch",
+        type="primary",
+        disabled=not url.strip(),
+        use_container_width=True,
+    ):
         _load_preview(url)
     preview = st.session_state.get("naver_preview")
     if not isinstance(preview, LoadedGame):
