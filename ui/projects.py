@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROJECTS_PATH = PROJECT_ROOT / ".cache" / "projects.json"
 _MANUAL_PERSON_PREFIX = "manual:"
+_EVENT_TITLE_MAX = 80
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,10 @@ class Project:
     selected_people: tuple[str, ...]
     timeline: tuple[TimelineEvent, ...] = ()
     roster: tuple[RosterPerson, ...] = ()
+    created_at: str = ""
+    updated_at: str = ""
+    event_title: str = ""
+    event_date: str = ""
 
 
 def load_projects(*, path: Path = PROJECTS_PATH) -> tuple[Project, ...]:
@@ -74,15 +80,32 @@ def find_project(project_id: str | None, *, path: Path = PROJECTS_PATH) -> Proje
     return None
 
 
-def create_project(name: str, sport_id: str, *, path: Path = PROJECTS_PATH) -> Project:
+def create_project(
+    name: str,
+    sport_id: str,
+    *,
+    event_title: str = "",
+    event_date: str = "",
+    path: Path = PROJECTS_PATH,
+) -> Project:
     cleaned_name = name.strip()
     if not cleaned_name:
         raise RuntimeError("프로젝트 이름을 입력해 주세요.")
     if len(cleaned_name) > 60:
         raise RuntimeError("프로젝트 이름은 60자 이내로 입력해 주세요.")
+    cleaned_title = event_title.strip()
+    if len(cleaned_title) > _EVENT_TITLE_MAX:
+        raise RuntimeError(f"경기 제목은 {_EVENT_TITLE_MAX}자 이내로 입력해 주세요.")
+    cleaned_date = event_date.strip()
+    if cleaned_date:
+        try:
+            date.fromisoformat(cleaned_date)
+        except ValueError as error:
+            raise RuntimeError("경기 날짜는 2026-12-06 모양으로 입력해 주세요.") from error
     existing = load_projects(path=path)
     if any(proj.name == cleaned_name for proj in existing):
         raise RuntimeError(f'"{cleaned_name}" 이름의 프로젝트가 이미 있습니다.')
+    created = _now()
     project = Project(
         project_id=uuid.uuid4().hex,
         name=cleaned_name,
@@ -91,6 +114,10 @@ def create_project(name: str, sport_id: str, *, path: Path = PROJECTS_PATH) -> P
         selected_people=(),
         timeline=(),
         roster=(),
+        created_at=created,
+        updated_at=created,
+        event_title=cleaned_title,
+        event_date=cleaned_date,
     )
     save_projects((*existing, project), path=path)
     return project
@@ -106,14 +133,10 @@ def update_selection(
     """하이라이트와 인원만 바꿔 저장한다. 프로젝트가 없으면 오류로 올린다."""
 
     def change(project: Project) -> Project:
-        return Project(
-            project_id=project.project_id,
-            name=project.name,
-            sport_id=project.sport_id,
+        return replace(
+            project,
             highlight_ids=tuple(highlight_ids),
             selected_people=tuple(selected_people),
-            timeline=project.timeline,
-            roster=project.roster,
         )
 
     return _update_project(project_id, path, change)
@@ -141,10 +164,8 @@ def save_imported_game(
         filtered_people = tuple(
             person_id for person_id in project.selected_people if person_id in roster_ids
         )
-        return Project(
-            project_id=project.project_id,
-            name=project.name,
-            sport_id=project.sport_id,
+        return replace(
+            project,
             highlight_ids=tuple(highlight_ids),
             selected_people=filtered_people,
             timeline=tuple(timeline),
@@ -176,17 +197,17 @@ def add_roster_person(
     )
 
     def change(project: Project) -> Project:
-        return Project(
-            project_id=project.project_id,
-            name=project.name,
-            sport_id=project.sport_id,
-            highlight_ids=project.highlight_ids,
-            selected_people=project.selected_people,
-            timeline=project.timeline,
+        return replace(
+            project,
             roster=(*project.roster, person),
         )
 
     return _update_project(project_id, path, change)
+
+
+def touch_project(project_id: str, *, path: Path = PROJECTS_PATH) -> Project:
+    """프로젝트를 연 시각을 마지막 작업 시각으로 남긴다."""
+    return _update_project(project_id, path, lambda project: project)
 
 
 def delete_project(project_id: str, *, path: Path = PROJECTS_PATH) -> None:
@@ -209,7 +230,7 @@ def _update_project(
         if project.project_id != project_id:
             replaced.append(project)
             continue
-        updated = change(project)
+        updated = replace(change(project), updated_at=_now())
         replaced.append(updated)
     if updated is None:
         raise RuntimeError("프로젝트를 찾지 못했습니다.")
@@ -239,6 +260,10 @@ def _document(projects: tuple[Project, ...]) -> dict[str, list[dict[str, object]
                 "selected_people": list(project.selected_people),
                 "timeline": [_timeline_document(event) for event in project.timeline],
                 "roster": [_roster_document(person) for person in project.roster],
+                "created_at": project.created_at,
+                "updated_at": project.updated_at,
+                "event_title": project.event_title,
+                "event_date": project.event_date,
             }
             for project in projects
         ]
@@ -284,6 +309,10 @@ def _project_from_item(item: object, path: Path) -> Project:
         selected_people=_strings(item.get("selected_people"), path),
         timeline=_timeline(item, path),
         roster=_roster(item, path),
+        created_at=_optional_text(item, "created_at", path),
+        updated_at=_optional_text(item, "updated_at", path),
+        event_title=_optional_text(item, "event_title", path),
+        event_date=_optional_text(item, "event_date", path),
     )
 
 
@@ -333,6 +362,19 @@ def _text(item: dict, key: str, path: Path) -> str:
     if not isinstance(value, str):
         raise _format_error(path)
     return value
+
+
+def _optional_text(item: dict, key: str, path: Path) -> str:
+    value = item.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise _format_error(path)
+    return value
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def _strings(value: object, path: Path) -> tuple[str, ...]:
