@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Sport:
     name: str
     timeline: tuple[TimelineEntry, ...]
     people: tuple[Person, ...]
+    category: str = "기타"
 
 
 _PERSON_NAMES: tuple[str, ...] = (
@@ -187,7 +189,7 @@ def _build_sport(index: int, sport_id: str, name: str) -> Sport:
     )
 
 
-SPORTS: tuple[Sport, ...] = (
+_BASE_SPORTS: tuple[Sport, ...] = (
     Sport(
         sport_id="soccer",
         name="축구",
@@ -259,7 +261,115 @@ SPORTS: tuple[Sport, ...] = (
 )
 
 
+CATEGORIES: tuple[str, ...] = (
+    "구기",
+    "라켓",
+    "격투",
+    "육상",
+    "수상",
+    "동계",
+    "체조·피트니스",
+    "정밀·표적",
+    "사이클·모터",
+    "기타",
+)
+
+_CATEGORY_SPORT_IDS: dict[str, tuple[str, ...]] = {
+    "구기": (
+        "soccer", "basketball", "volleyball", "baseball", "futsal", "american_football",
+        "rugby", "handball", "field_hockey", "cricket", "lacrosse", "floorball", "netball",
+        "ultimate", "gaelic_football", "australian_football", "sepak_takraw", "kabaddi",
+        "polo", "beach_volleyball", "softball", "beach_soccer", "gateball",
+    ),
+    "라켓": (
+        "tennis", "table_tennis", "badminton", "squash", "pickleball", "racquetball",
+        "padel", "soft_tennis",
+    ),
+    "격투": (
+        "boxing", "judo", "taekwondo", "wrestling", "fencing", "kendo", "karate",
+        "jiu_jitsu", "muay_thai", "kickboxing", "mma", "wushu", "sambo", "ssireum",
+        "taekkyeon", "arm_wrestling",
+    ),
+    "육상": (
+        "athletics", "marathon", "race_walking", "cross_country", "triathlon",
+        "modern_pentathlon", "orienteering",
+    ),
+    "수상": (
+        "swimming", "diving", "artistic_swimming", "open_water", "surfing", "sailing",
+        "rowing", "canoeing", "kayaking", "rafting", "windsurfing", "water_skiing",
+        "wakeboarding", "water_polo",
+    ),
+    "동계": (
+        "ice_hockey", "alpine_skiing", "cross_country_skiing", "ski_jumping", "snowboarding",
+        "freestyle_skiing", "figure_skating", "speed_skating", "short_track", "curling",
+        "biathlon", "luge", "skeleton", "bobsleigh",
+    ),
+    "체조·피트니스": (
+        "artistic_gymnastics", "rhythmic_gymnastics", "trampoline", "dancesport",
+        "cheerleading", "rope_skipping", "aerobics", "yoga", "pilates", "weightlifting",
+        "bodybuilding", "powerlifting", "crossfit",
+    ),
+    "정밀·표적": (
+        "archery", "korean_archery", "shooting", "clay_shooting", "bowling", "billiards",
+        "darts", "golf", "disc_golf",
+    ),
+    "사이클·모터": (
+        "cycling", "mountain_biking", "bmx", "auto_racing", "motocross", "skateboarding",
+        "roller_skating", "inline_skating",
+    ),
+    "기타": (
+        "equestrian", "sport_climbing", "bouldering", "parkour", "esports", "chess",
+        "baduk", "bridge",
+    ),
+}
+
+_CATEGORY_BY_ID: dict[str, str] = {
+    sport_id: category
+    for category, sport_ids in _CATEGORY_SPORT_IDS.items()
+    for sport_id in sport_ids
+}
+
+_ALIASES: dict[str, tuple[str, ...]] = {
+    "soccer": ("football", "풋볼"),
+    "american_football": ("football", "nfl", "풋볼"),
+    "baseball": ("mlb", "kbo"),
+    "basketball": ("nba", "kbl"),
+    "volleyball": ("vleague",),
+    "esports": ("e스포츠", "게임", "lol"),
+    "athletics": ("track", "트랙"),
+    "artistic_gymnastics": ("gymnastics", "체조"),
+    "rhythmic_gymnastics": ("gymnastics", "체조"),
+    "short_track": ("shorttrack",),
+    "mma": ("ufc",),
+    "cycling": ("bike", "자전거"),
+    "taekwondo": ("태권",),
+}
+
+SPORTS: tuple[Sport, ...] = tuple(
+    replace(sport, category=_CATEGORY_BY_ID[sport.sport_id]) for sport in _BASE_SPORTS
+)
+
+
 def find_sport(sport_id: str | None) -> Sport | None:
     if not sport_id:
         return None
     return next((sport for sport in SPORTS if sport.sport_id == sport_id), None)
+
+
+def search_sports(query: str, category: str | None = None) -> tuple[Sport, ...]:
+    """종목 이름, 영어 id, 관련 이름으로 찾는다. 분류가 있으면 그 안에서만 찾는다."""
+    needle = _normalize(query)
+    found: list[Sport] = []
+    for sport in SPORTS:
+        if category and sport.category != category:
+            continue
+        if needle:
+            names = (sport.name, sport.sport_id, *_ALIASES.get(sport.sport_id, ()))
+            if not any(needle in _normalize(name) for name in names):
+                continue
+        found.append(sport)
+    return tuple(found)
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"[\s_\-·]+", "", text.lower())

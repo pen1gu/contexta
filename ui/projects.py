@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROJECTS_PATH = PROJECT_ROOT / ".cache" / "projects.json"
 _MANUAL_PERSON_PREFIX = "manual:"
+_EVENT_TITLE_MAX = 80
+_FOLDER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{10,}$")
+_NAVER_GAME_URL_PATTERN = re.compile(r"^https?://\S+/game/\d+")
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,12 @@ class Project:
     selected_people: tuple[str, ...]
     timeline: tuple[TimelineEvent, ...] = ()
     roster: tuple[RosterPerson, ...] = ()
+    created_at: str = ""
+    updated_at: str = ""
+    event_title: str = ""
+    event_date: str = ""
+    source_folder_id: str = ""
+    naver_game_url: str = ""
 
 
 def load_projects(*, path: Path = PROJECTS_PATH) -> tuple[Project, ...]:
@@ -74,17 +85,47 @@ def find_project(project_id: str | None, *, path: Path = PROJECTS_PATH) -> Proje
     return None
 
 
-def create_project(name: str, sport_id: str, *, path: Path = PROJECTS_PATH) -> Project:
+def create_project(
+    name: str,
+    sport_id: str,
+    *,
+    event_title: str = "",
+    event_date: str = "",
+    source_folder_id: str = "",
+    naver_game_url: str = "",
+    path: Path = PROJECTS_PATH,
+) -> Project:
+    cleaned_name = name.strip()
+    if not cleaned_name:
+        raise RuntimeError("프로젝트 이름을 입력해 주세요.")
+    if len(cleaned_name) > 60:
+        raise RuntimeError("프로젝트 이름은 60자 이내로 입력해 주세요.")
+    cleaned_title = _checked_title(event_title)
+    cleaned_date = _checked_date(event_date)
+    cleaned_folder = source_folder_id.strip()
+    if cleaned_folder and not _FOLDER_ID_PATTERN.match(cleaned_folder):
+        raise RuntimeError("드라이브 폴더 주소 또는 ID를 확인해 주세요.")
+    cleaned_game_url = _checked_game_url(naver_game_url)
+    existing = load_projects(path=path)
+    if any(proj.name == cleaned_name for proj in existing):
+        raise RuntimeError(f'"{cleaned_name}" 이름의 프로젝트가 이미 있습니다.')
+    created = _now()
     project = Project(
         project_id=uuid.uuid4().hex,
-        name=name,
+        name=cleaned_name,
         sport_id=sport_id,
         highlight_ids=(),
         selected_people=(),
         timeline=(),
         roster=(),
+        created_at=created,
+        updated_at=created,
+        event_title=cleaned_title,
+        event_date=cleaned_date,
+        source_folder_id=cleaned_folder,
+        naver_game_url=cleaned_game_url,
     )
-    save_projects((*load_projects(path=path), project), path=path)
+    save_projects((*existing, project), path=path)
     return project
 
 
@@ -98,14 +139,10 @@ def update_selection(
     """하이라이트와 인원만 바꿔 저장한다. 프로젝트가 없으면 오류로 올린다."""
 
     def change(project: Project) -> Project:
-        return Project(
-            project_id=project.project_id,
-            name=project.name,
-            sport_id=project.sport_id,
+        return replace(
+            project,
             highlight_ids=tuple(highlight_ids),
             selected_people=tuple(selected_people),
-            timeline=project.timeline,
-            roster=project.roster,
         )
 
     return _update_project(project_id, path, change)
@@ -133,10 +170,8 @@ def save_imported_game(
         filtered_people = tuple(
             person_id for person_id in project.selected_people if person_id in roster_ids
         )
-        return Project(
-            project_id=project.project_id,
-            name=project.name,
-            sport_id=project.sport_id,
+        return replace(
+            project,
             highlight_ids=tuple(highlight_ids),
             selected_people=filtered_people,
             timeline=tuple(timeline),
@@ -168,17 +203,76 @@ def add_roster_person(
     )
 
     def change(project: Project) -> Project:
-        return Project(
-            project_id=project.project_id,
-            name=project.name,
-            sport_id=project.sport_id,
-            highlight_ids=project.highlight_ids,
-            selected_people=project.selected_people,
-            timeline=project.timeline,
+        return replace(
+            project,
             roster=(*project.roster, person),
         )
 
     return _update_project(project_id, path, change)
+
+
+def update_source_folder(
+    project_id: str, source_folder_id: str, *, path: Path = PROJECTS_PATH
+) -> Project:
+    """프로젝트의 드라이브 사진 폴더 ID를 바꾼다. 빈 값이면 지운다."""
+    cleaned = source_folder_id.strip()
+    if cleaned and not _FOLDER_ID_PATTERN.match(cleaned):
+        raise RuntimeError("드라이브 폴더 주소 또는 ID를 확인해 주세요.")
+
+    def change(project: Project) -> Project:
+        return replace(project, source_folder_id=cleaned)
+
+    return _update_project(project_id, path, change)
+
+
+def save_roster(
+    project_id: str,
+    roster: tuple[RosterPerson, ...] | list[RosterPerson],
+    selected_people: tuple[str, ...] | list[str],
+    *,
+    path: Path = PROJECTS_PATH,
+) -> Project:
+    """명단과 촬영 대상을 통째로 바꾼다. 명단에 없는 선택은 뺀다."""
+    unique = _unique_roster(tuple(roster))
+    roster_ids = {person.person_id for person in unique}
+
+    def change(project: Project) -> Project:
+        return replace(
+            project,
+            roster=unique,
+            selected_people=tuple(item for item in selected_people if item in roster_ids),
+        )
+
+    return _update_project(project_id, path, change)
+
+
+def update_event_info(
+    project_id: str,
+    *,
+    event_title: str | None = None,
+    event_date: str | None = None,
+    naver_game_url: str | None = None,
+    path: Path = PROJECTS_PATH,
+) -> Project:
+    """넘긴 값만 경기 정보에 반영한다. None은 그대로 둔다."""
+    title = None if event_title is None else _checked_title(event_title)
+    day = None if event_date is None else _checked_date(event_date)
+    game_url = None if naver_game_url is None else _checked_game_url(naver_game_url)
+
+    def change(project: Project) -> Project:
+        return replace(
+            project,
+            event_title=project.event_title if title is None else title,
+            event_date=project.event_date if day is None else day,
+            naver_game_url=project.naver_game_url if game_url is None else game_url,
+        )
+
+    return _update_project(project_id, path, change)
+
+
+def touch_project(project_id: str, *, path: Path = PROJECTS_PATH) -> Project:
+    """프로젝트를 연 시각을 마지막 작업 시각으로 남긴다."""
+    return _update_project(project_id, path, lambda project: project)
 
 
 def delete_project(project_id: str, *, path: Path = PROJECTS_PATH) -> None:
@@ -201,7 +295,7 @@ def _update_project(
         if project.project_id != project_id:
             replaced.append(project)
             continue
-        updated = change(project)
+        updated = replace(change(project), updated_at=_now())
         replaced.append(updated)
     if updated is None:
         raise RuntimeError("프로젝트를 찾지 못했습니다.")
@@ -231,6 +325,12 @@ def _document(projects: tuple[Project, ...]) -> dict[str, list[dict[str, object]
                 "selected_people": list(project.selected_people),
                 "timeline": [_timeline_document(event) for event in project.timeline],
                 "roster": [_roster_document(person) for person in project.roster],
+                "created_at": project.created_at,
+                "updated_at": project.updated_at,
+                "event_title": project.event_title,
+                "event_date": project.event_date,
+                "source_folder_id": project.source_folder_id,
+                "naver_game_url": project.naver_game_url,
             }
             for project in projects
         ]
@@ -276,6 +376,12 @@ def _project_from_item(item: object, path: Path) -> Project:
         selected_people=_strings(item.get("selected_people"), path),
         timeline=_timeline(item, path),
         roster=_roster(item, path),
+        created_at=_optional_text(item, "created_at", path),
+        updated_at=_optional_text(item, "updated_at", path),
+        event_title=_optional_text(item, "event_title", path),
+        event_date=_optional_text(item, "event_date", path),
+        source_folder_id=_optional_text(item, "source_folder_id", path),
+        naver_game_url=_optional_text(item, "naver_game_url", path),
     )
 
 
@@ -325,6 +431,43 @@ def _text(item: dict, key: str, path: Path) -> str:
     if not isinstance(value, str):
         raise _format_error(path)
     return value
+
+
+def _checked_title(text: str) -> str:
+    cleaned = text.strip()
+    if len(cleaned) > _EVENT_TITLE_MAX:
+        raise RuntimeError(f"경기 제목은 {_EVENT_TITLE_MAX}자 이내로 입력해 주세요.")
+    return cleaned
+
+
+def _checked_date(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned:
+        try:
+            date.fromisoformat(cleaned)
+        except ValueError as error:
+            raise RuntimeError("경기 날짜는 2026-12-06 모양으로 입력해 주세요.") from error
+    return cleaned
+
+
+def _checked_game_url(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned and not _NAVER_GAME_URL_PATTERN.match(cleaned):
+        raise RuntimeError("네이버 경기 주소를 확인하지 못했습니다.")
+    return cleaned
+
+
+def _optional_text(item: dict, key: str, path: Path) -> str:
+    value = item.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise _format_error(path)
+    return value
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def _strings(value: object, path: Path) -> tuple[str, ...]:

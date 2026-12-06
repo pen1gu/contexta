@@ -65,6 +65,8 @@ class _ScanState:
     gallery: list[_GalleryItem] = field(default_factory=list)
     pending: list[dict] = field(default_factory=list)
     writes_since_save: int = 0
+    credentials: object = None
+    on_match: Callable[[MatchThumbnail], None] | None = None
 
 
 def cache_key(file_id: str, md5_checksum: str) -> str:
@@ -78,15 +80,19 @@ def scan_folder(
     reference: ReferenceFace,
     on_progress: ProgressCallback,
     on_before_list: Callable[[], None] | None = None,
+    on_match: Callable[[MatchThumbnail], None] | None = None,
 ) -> ScanResult:
-    """미캐시 사진은 여덟 장씩 받아 메인 스레드에서 한 장씩 추론한다."""
+    """미캐시 사진은 여덟 장씩 받아 메인 스레드에서 한 장씩 추론한다.
+
+    on_match가 있으면 매칭 사진이 나오는 즉시 썸네일과 함께 넘긴다.
+    """
     threshold = cosine_threshold()
     if on_before_list is not None:
         on_before_list()
     cache = _load_cache()
     files = list_image_files(service, folder_id)
     total = len(files)
-    state = _ScanState()
+    state = _ScanState(credentials=credentials, on_match=on_match)
     on_progress(0, total)
 
     for drive_file in files:
@@ -259,6 +265,23 @@ def _apply_embeddings(
             content=content,
         )
     )
+    _emit_match(state, state.gallery[-1])
+
+
+def _emit_match(state: _ScanState, item: _GalleryItem) -> None:
+    if state.on_match is None:
+        return
+    if item.content is None:
+        try:
+            downloaded = _download_batch(state.credentials, [(item.file_id, item.url)])
+        except Exception as error:
+            _log_file("매칭 썸네일을 바로 받지 못했습니다.", {"id": item.file_id, "name": item.filename}, error)
+            return
+        payload = downloaded.get(item.file_id)
+        if isinstance(payload, bytes) and payload:
+            item.content = payload
+    if item.content:
+        state.on_match(MatchThumbnail(filename=item.filename, content=item.content))
 
 
 def _fill_match_thumbnails(state: _ScanState, credentials) -> None:

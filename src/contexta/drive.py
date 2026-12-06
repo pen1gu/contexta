@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+import urllib.parse
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -13,6 +14,9 @@ MAX_DOWNLOAD_ATTEMPTS = 5
 _REQUEST_TIMEOUT_SECONDS = 30
 _SIZE_SUFFIX = re.compile(r"=s\d+")
 _RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
+_DRIVE_FOLDER_URL_PATTERN = re.compile(
+    r"drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|open\?id=)([a-zA-Z0-9_-]+)"
+)
 
 
 class TokenExpiredError(Exception):
@@ -21,6 +25,27 @@ class TokenExpiredError(Exception):
 
 class ThumbnailDownloadError(Exception):
     """한 장의 썸네일을 받지 못했을 때."""
+
+
+def parse_folder_id(input_text: str) -> str:
+    """드라이브 폴더 URL 또는 ID를 받아 ID를 반환한다.
+    
+    지원하는 URL 형식:
+    - https://drive.google.com/drive/folders/1a2b3c4d5e6f
+    - https://drive.google.com/drive/u/0/folders/1a2b3c4d5e6f
+    - https://drive.google.com/open?id=1a2b3c4d5e6f
+    
+    URL이 아니면 입력을 그대로 ID로 반환한다.
+    """
+    text = input_text.strip()
+    if not text:
+        return ""
+    
+    match = _DRIVE_FOLDER_URL_PATTERN.search(text)
+    if match:
+        return match.group(1)
+    
+    return text
 
 
 def rewrite_thumbnail_url(url: str) -> str:

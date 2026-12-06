@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
 from ui.projects import RosterPerson, TimelineEvent
 
@@ -67,6 +68,10 @@ class LoadedGame:
     highlight_ids: tuple[str, ...]
     home: TeamSquad
     away: TeamSquad
+    event_title: str = ""
+    event_date: str = ""
+    competition: str = ""
+    venue: str = ""
 
 
 def game_id_from_url(page_url: str) -> str:
@@ -166,13 +171,63 @@ def game_from_payloads(
     """경기, 라인업, 전후반 문자중계 JSON을 타임라인과 명단으로 바꾼다."""
     timeline = _timeline(first_half, second_half)
     home, away = _squads(game, lineup)
+    info = event_info(game)
     return LoadedGame(
         game_id=game_id,
         timeline=timeline,
         highlight_ids=_highlight_ids(timeline),
         home=home,
         away=away,
+        event_title=info.title,
+        event_date=info.date,
+        competition=info.competition,
+        venue=info.venue,
     )
+
+
+@dataclass(frozen=True)
+class EventInfo:
+    title: str
+    date: str
+    competition: str
+    venue: str
+
+
+def event_info(game_payload: object) -> EventInfo:
+    """경기 JSON에서 제목, 날짜, 대회, 경기장을 꺼낸다. 없는 값은 빈 문자열로 둔다."""
+    game = _optional_dict(_optional_dict(game_payload).get("result")).get("game")
+    fields = _optional_dict(game)
+    home = _optional_text(fields.get("homeTeamFullName"))
+    away = _optional_text(fields.get("awayTeamFullName"))
+    title = f"{home} vs {away}" if home and away else ""
+    round_text = _optional_text(fields.get("matchRound"))
+    competition = _optional_text(fields.get("categoryName"))
+    if competition and round_text.isdecimal():
+        competition = f"{competition} {round_text}R"
+    return EventInfo(
+        title=title,
+        date=_game_date(fields),
+        competition=competition,
+        venue=_optional_text(fields.get("stadium")),
+    )
+
+
+def _optional_dict(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _optional_text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _game_date(fields: dict[str, object]) -> str:
+    for key in ("gameDate", "gameDateTime"):
+        text = _optional_text(fields.get(key))[:10]
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError:
+            continue
+    return ""
 
 
 def roster_people(game: LoadedGame) -> tuple[RosterPerson, ...]:
