@@ -48,9 +48,9 @@ def render() -> None:
     )
     folder_input = st.text_input(
         "폴더 ID 또는 URL",
-        value=os.environ.get("DRIVE_FOLDER_ID", ""),
+        value=project.source_folder_id or os.environ.get("DRIVE_FOLDER_ID", ""),
         placeholder="1a2b3c4d5e6f 또는 https://drive.google.com/drive/folders/...",
-        key="folder_id_photo_share",
+        key=f"folder_id_{project.project_id}",
         help="구글 드라이브 폴더 ID 또는 전체 URL을 입력하세요"
     )
 

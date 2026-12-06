@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -14,6 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROJECTS_PATH = PROJECT_ROOT / ".cache" / "projects.json"
 _MANUAL_PERSON_PREFIX = "manual:"
 _EVENT_TITLE_MAX = 80
+_FOLDER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{10,}$")
+_NAVER_GAME_URL_PATTERN = re.compile(r"^https?://\S+/game/\d+")
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,8 @@ class Project:
     updated_at: str = ""
     event_title: str = ""
     event_date: str = ""
+    source_folder_id: str = ""
+    naver_game_url: str = ""
 
 
 def load_projects(*, path: Path = PROJECTS_PATH) -> tuple[Project, ...]:
@@ -86,6 +91,8 @@ def create_project(
     *,
     event_title: str = "",
     event_date: str = "",
+    source_folder_id: str = "",
+    naver_game_url: str = "",
     path: Path = PROJECTS_PATH,
 ) -> Project:
     cleaned_name = name.strip()
@@ -102,6 +109,12 @@ def create_project(
             date.fromisoformat(cleaned_date)
         except ValueError as error:
             raise RuntimeError("경기 날짜는 2026-12-06 모양으로 입력해 주세요.") from error
+    cleaned_folder = source_folder_id.strip()
+    if cleaned_folder and not _FOLDER_ID_PATTERN.match(cleaned_folder):
+        raise RuntimeError("드라이브 폴더 주소 또는 ID를 확인해 주세요.")
+    cleaned_game_url = naver_game_url.strip()
+    if cleaned_game_url and not _NAVER_GAME_URL_PATTERN.match(cleaned_game_url):
+        raise RuntimeError("네이버 경기 주소를 확인하지 못했습니다.")
     existing = load_projects(path=path)
     if any(proj.name == cleaned_name for proj in existing):
         raise RuntimeError(f'"{cleaned_name}" 이름의 프로젝트가 이미 있습니다.')
@@ -118,6 +131,8 @@ def create_project(
         updated_at=created,
         event_title=cleaned_title,
         event_date=cleaned_date,
+        source_folder_id=cleaned_folder,
+        naver_game_url=cleaned_game_url,
     )
     save_projects((*existing, project), path=path)
     return project
@@ -205,6 +220,20 @@ def add_roster_person(
     return _update_project(project_id, path, change)
 
 
+def update_source_folder(
+    project_id: str, source_folder_id: str, *, path: Path = PROJECTS_PATH
+) -> Project:
+    """프로젝트의 드라이브 사진 폴더 ID를 바꾼다. 빈 값이면 지운다."""
+    cleaned = source_folder_id.strip()
+    if cleaned and not _FOLDER_ID_PATTERN.match(cleaned):
+        raise RuntimeError("드라이브 폴더 주소 또는 ID를 확인해 주세요.")
+
+    def change(project: Project) -> Project:
+        return replace(project, source_folder_id=cleaned)
+
+    return _update_project(project_id, path, change)
+
+
 def touch_project(project_id: str, *, path: Path = PROJECTS_PATH) -> Project:
     """프로젝트를 연 시각을 마지막 작업 시각으로 남긴다."""
     return _update_project(project_id, path, lambda project: project)
@@ -264,6 +293,8 @@ def _document(projects: tuple[Project, ...]) -> dict[str, list[dict[str, object]
                 "updated_at": project.updated_at,
                 "event_title": project.event_title,
                 "event_date": project.event_date,
+                "source_folder_id": project.source_folder_id,
+                "naver_game_url": project.naver_game_url,
             }
             for project in projects
         ]
@@ -313,6 +344,8 @@ def _project_from_item(item: object, path: Path) -> Project:
         updated_at=_optional_text(item, "updated_at", path),
         event_title=_optional_text(item, "event_title", path),
         event_date=_optional_text(item, "event_date", path),
+        source_folder_id=_optional_text(item, "source_folder_id", path),
+        naver_game_url=_optional_text(item, "naver_game_url", path),
     )
 
 

@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
+from datetime import date
 from html import escape
 
 import streamlit as st
 
 from ui.mock_data import find_sport
+from ui.naver_sports import LoadedGame, load_game, roster_people
 from ui.projects import (
     Project,
     create_project,
     delete_project,
     find_project,
     load_projects,
+    save_imported_game,
     touch_project,
 )
-from ui.sport_cards import render_sport_cards
-from ui.time_labels import PLACEHOLDER, date_label, parse_timestamp, relative_label
+from ui.sport_cards import render_sport_picker
+from ui.time_labels import date_label, parse_timestamp, relative_label
+from ui.wizard import (
+    STEP_LABELS,
+    Draft,
+    NAVER_URL_EXAMPLE,
+    folder_id_from_input,
+    step_error,
+)
 
 
 _targets: dict[str, object] = {}
@@ -48,67 +58,207 @@ def render() -> None:
 
 
 def _clear_draft() -> None:
-    for key in ("draft_name", "draft_sport_id", "draft_event_title", "draft_event_date", "creating_project"):
-        st.session_state.pop(key, None)
+    for key in list(st.session_state.keys()):
+        if key in ("draft", "draft_game", "wizard_step", "creating_project", "sport_search_query") or str(key).startswith("w_"):
+            st.session_state.pop(key, None)
 
 
 def _start_create() -> None:
+    _clear_draft()
     st.session_state.creating_project = True
+    st.session_state.wizard_step = 0
     st.rerun()
 
 
+def _draft() -> Draft:
+    draft = st.session_state.get("draft")
+    if not isinstance(draft, Draft):
+        draft = Draft()
+        st.session_state.draft = draft
+    return draft
+
+
 def _render_create() -> None:
+    draft = _draft()
+    step = st.session_state.get("wizard_step")
+    step = step if isinstance(step, int) and 0 <= step < len(STEP_LABELS) else 0
     st.title("새 프로젝트")
-    st.text_input("이름", key="draft_name", max_chars=60, placeholder="프로젝트 이름 (최대 60자)")
-    title_column, date_column = st.columns([2, 1])
-    with title_column:
-        st.text_input(
-            "경기 제목 (선택)",
-            key="draft_event_title",
-            max_chars=80,
-            placeholder="예: 제주 SK FC vs 울산 HD",
-        )
-    with date_column:
-        st.date_input("경기 날짜 (선택)", value=None, key="draft_event_date", format="YYYY-MM-DD")
-    name = str(st.session_state.get("draft_name") or "").strip()
-    sport_id = st.session_state.get("draft_sport_id")
-    can_create = bool(name) and isinstance(sport_id, str) and bool(sport_id)
-
-    if not name:
-        st.caption("프로젝트 이름을 입력해 주세요.")
-    elif not sport_id:
-        st.caption("종목을 선택해 주세요.")
-
+    st.markdown(_stepper_html(step), unsafe_allow_html=True)
+    existing_names = tuple(project.name for project in load_projects())
+    with st.container(border=True, key="card_wizard"):
+        if step == 0:
+            _step_name(draft)
+        elif step == 1:
+            render_sport_picker(draft)
+        else:
+            _step_event(draft)
+    error = step_error(draft, step, existing_names)
+    if error and (step != 0 or draft.name.strip()):
+        st.caption(f":red[{error}]")
+    elif error:
+        st.caption(error)
     with st.container(horizontal=True):
-        if st.button(
-            "만들기",
-            key="create_project",
-            type="primary",
-            disabled=not can_create,
-        ) and isinstance(sport_id, str):
-            _commit_create(name, sport_id)
-        if st.button("취소", key="cancel_create", type="secondary"):
-            st.session_state.creating_project = False
+        if step > 0 and st.button("이전", key="wizard_prev", type="secondary"):
+            st.session_state.wizard_step = step - 1
+            st.rerun()
+        if step < len(STEP_LABELS) - 1:
+            if st.button("다음", key="wizard_next", type="primary", disabled=bool(error)):
+                st.session_state.wizard_step = step + 1
+                st.rerun()
+        elif st.button("만들기", key="create_project", type="primary", disabled=bool(error)):
+            _commit_create(draft)
+        if st.button("취소", key="cancel_create", type="tertiary"):
+            _clear_draft()
             st.rerun()
 
-    st.subheader("종목")
-    render_sport_cards()
+
+def _stepper_html(step: int) -> str:
+    parts: list[str] = []
+    for index, label in enumerate(STEP_LABELS):
+        state = "is-active" if index == step else "is-done" if index < step else ""
+        mark = "✓" if index < step else str(index + 1)
+        parts.append(
+            f'<span class="ctx-step {state}"><span class="ctx-step-n">{mark}</span>{label}</span>'
+        )
+        if index < len(STEP_LABELS) - 1:
+            parts.append('<span class="ctx-step-line"></span>')
+    return f'<div class="ctx-steps">{"".join(parts)}</div>'
 
 
-def _commit_create(name: str, sport_id: str) -> None:
-    event_date = st.session_state.get("draft_event_date")
+def _step_name(draft: Draft) -> None:
+    st.markdown('<div class="ctx-help">경기나 행사를 구분할 이름을 정해 주세요.</div>', unsafe_allow_html=True)
+    draft.name = st.text_input(
+        "프로젝트 이름",
+        value=draft.name,
+        key="w_name",
+        max_chars=60,
+        placeholder="예: K리그1 38R 제주 vs 부천 (최대 60자)",
+    )
+
+
+def _step_event(draft: Draft) -> None:
+    st.markdown(
+        '<div class="ctx-help">네이버 스포츠 경기 링크를 붙이면 제목과 날짜, 선수 명단을 채워 줍니다. '
+        "링크가 없으면 직접 입력하거나 비워 두고 건너뛰어도 됩니다.</div>",
+        unsafe_allow_html=True,
+    )
+    link_column, fetch_column = st.columns([5, 1], vertical_alignment="bottom")
+    with link_column:
+        draft.naver_input = st.text_input(
+            "네이버 경기 링크 (선택)",
+            value=draft.naver_input,
+            key="w_naver_url",
+            placeholder=NAVER_URL_EXAMPLE,
+        )
+    with fetch_column:
+        fetch = st.button(
+            "불러오기",
+            key="naver_fetch",
+            type="secondary",
+            disabled=not draft.naver_input.strip(),
+            use_container_width=True,
+        )
+    if fetch:
+        _load_naver(draft)
+    game = st.session_state.get("draft_game")
+    if isinstance(game, LoadedGame):
+        _render_loaded_game(draft, game)
+    title_column, date_column = st.columns([2, 1])
+    with title_column:
+        draft.event_title = st.text_input(
+            "경기 제목 (선택)",
+            value=draft.event_title,
+            key="w_event_title",
+            max_chars=80,
+            placeholder="예: 제주 SK FC vs 부천FC1995",
+        )
+    with date_column:
+        picked = st.date_input(
+            "경기 날짜 (선택)",
+            value=date.fromisoformat(draft.event_date) if draft.event_date else None,
+            key="w_event_date",
+            format="YYYY-MM-DD",
+        )
+        draft.event_date = picked.isoformat() if picked is not None else ""
+    st.markdown('<div class="ctx-help" style="margin-top:0.5rem">사진이 들어 있는 구글 드라이브 폴더가 있으면 함께 연결해 두세요. 사진 검색의 기본 폴더가 됩니다.</div>', unsafe_allow_html=True)
+    draft.folder_input = st.text_input(
+        "구글 드라이브 폴더 (선택)",
+        value=draft.folder_input,
+        key="w_folder",
+        placeholder="https://drive.google.com/drive/folders/... 또는 폴더 ID",
+    )
+    try:
+        folder_id = folder_id_from_input(draft.folder_input)
+    except ValueError:
+        return
+    if folder_id:
+        st.caption(f"인식한 폴더 ID: {folder_id}")
+
+
+def _load_naver(draft: Draft) -> None:
+    url = draft.naver_input.strip()
+    try:
+        with st.spinner("경기 정보를 불러오는 중입니다."):
+            game = load_game(url)
+    except RuntimeError as error:
+        st.session_state.pop("draft_game", None)
+        draft.naver_url = ""
+        st.error(str(error))
+        st.caption(
+            f"링크는 이런 모양이어야 합니다: {NAVER_URL_EXAMPLE} "
+            "링크가 맞는데도 안 되면 아래에 직접 입력하거나 건너뛰어 주세요."
+        )
+        return
+    st.session_state.draft_game = game
+    draft.naver_url = url
+    if game.event_title:
+        draft.event_title = game.event_title
+        st.session_state.w_event_title = game.event_title
+    if game.event_date:
+        draft.event_date = game.event_date
+        st.session_state.w_event_date = date.fromisoformat(game.event_date)
+
+
+def _render_loaded_game(draft: Draft, game: LoadedGame) -> None:
+    meta_parts = [part for part in (game.competition, game.venue, date_label(game.event_date) if game.event_date else "") if part]
+    counts = f"타임라인 {len(game.timeline)}건 · 선수 {len(roster_people(game))}명"
+    meta = " · ".join((*meta_parts, counts))
+    title = escape(game.event_title) if game.event_title else "경기 정보를 불러왔습니다"
+    st.markdown(
+        f'<div class="ctx-loaded"><div class="ctx-loaded-title">✓ {title}</div>'
+        f'<div class="ctx-loaded-meta">{escape(meta)}<br>아래 제목과 날짜에 채웠어요. 필요하면 고쳐 주세요.</div></div>',
+        unsafe_allow_html=True,
+    )
+    if st.button("불러온 경기 지우기", key="naver_clear", type="tertiary"):
+        st.session_state.pop("draft_game", None)
+        draft.naver_url = ""
+        st.rerun()
+
+
+def _commit_create(draft: Draft) -> None:
+    game = st.session_state.get("draft_game")
     try:
         project = create_project(
-            name,
-            sport_id,
-            event_title=str(st.session_state.get("draft_event_title") or ""),
-            event_date=event_date.isoformat() if event_date is not None else "",
+            draft.name,
+            draft.sport_id,
+            event_title=draft.event_title,
+            event_date=draft.event_date,
+            source_folder_id=folder_id_from_input(draft.folder_input),
+            naver_game_url=draft.naver_url if isinstance(game, LoadedGame) else "",
         )
-        st.session_state.active_project_id = project.project_id
-        st.session_state.creating_project = False
-        st.rerun()
-    except RuntimeError as error:
+    except (RuntimeError, ValueError) as error:
         st.error(str(error))
+        return
+    if isinstance(game, LoadedGame):
+        try:
+            save_imported_game(
+                project.project_id, game.timeline, game.highlight_ids, roster_people(game)
+            )
+        except RuntimeError as error:
+            st.session_state.flash = f"프로젝트는 만들었지만 경기 타임라인과 명단을 저장하지 못했습니다. {error}"
+    st.session_state.active_project_id = project.project_id
+    _clear_draft()
+    st.rerun()
 
 
 def _render_list() -> None:
@@ -189,6 +339,9 @@ def _render_hub(project: Project) -> None:
         st.session_state.pop("active_project_id", None)
         st.session_state.pop("confirm_delete", None)
         st.rerun()
+    flash = st.session_state.pop("flash", None)
+    if isinstance(flash, str):
+        st.warning(flash)
     st.title(project.name)
     st.markdown(
         f'<div class="ctx-hub-chips"><span class="ctx-chip">{escape(_sport_name(project.sport_id))}</span>'
@@ -217,19 +370,42 @@ def _render_hub(project: Project) -> None:
 
 def _info_html(project: Project) -> str:
     items = (
-        ("종목", _sport_name(project.sport_id)),
-        ("경기", project.event_title or _NO_EVENT),
+        ("종목", escape(_sport_name(project.sport_id))),
+        ("경기", escape(project.event_title or _NO_EVENT)),
         ("경기일", date_label(project.event_date)),
         ("만든 날짜", date_label(project.created_at)),
-        ("마지막 작업", relative_label(project.updated_at or project.created_at)),
+        ("마지막 작업", escape(relative_label(project.updated_at or project.created_at))),
+        ("사진 폴더", _folder_html(project)),
+        ("네이버 경기", _naver_html(project)),
     )
     cells = "".join(
         '<div class="ctx-info-item">'
         f'<span class="ctx-info-label">{label}</span>'
-        f'<span class="ctx-info-value">{escape(value) if value != PLACEHOLDER else PLACEHOLDER}</span></div>'
+        f'<span class="ctx-info-value">{value}</span></div>'
         for label, value in items
     )
     return f'<div class="ctx-info">{cells}</div>'
+
+
+def _folder_html(project: Project) -> str:
+    if not project.source_folder_id:
+        return '<span class="ctx-muted">연결 안 됨</span>'
+    folder_id = escape(project.source_folder_id, quote=True)
+    return (
+        '<span class="ctx-link">'
+        f'<a href="https://drive.google.com/drive/folders/{folder_id}" target="_blank" '
+        'rel="noopener noreferrer">드라이브에서 열기</a></span>'
+    )
+
+
+def _naver_html(project: Project) -> str:
+    if not project.naver_game_url:
+        return '<span class="ctx-muted">연결 안 됨</span>'
+    return (
+        '<span class="ctx-link">'
+        f'<a href="{escape(project.naver_game_url, quote=True)}" target="_blank" '
+        'rel="noopener noreferrer">경기 보기</a></span>'
+    )
 
 
 def _render_task_card(page_key: str, title: str, description: str, button_label: str) -> None:

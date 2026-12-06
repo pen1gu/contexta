@@ -156,3 +156,49 @@ def test_date_label_모양():
     assert date_label("2026-12-06T10:00:00+09:00") == "2026.12.06"
     assert date_label("") == "—"
     assert date_label("abc") == "—"
+
+
+def test_create_project_드라이브_폴더와_네이버_링크가_저장된다(tmp_path):
+    path = tmp_path / "projects.json"
+    created = create_project(
+        "봄 리그",
+        "soccer",
+        source_folder_id="1AbCdEfGhIjKlMnOpQ",
+        naver_game_url="https://m.sports.naver.com/game/202612050426223/preview",
+        path=path,
+    )
+    loaded = load_projects(path=path)
+    assert loaded == (created,)
+    assert loaded[0].source_folder_id == "1AbCdEfGhIjKlMnOpQ"
+    assert loaded[0].naver_game_url.endswith("/game/202612050426223/preview")
+
+
+def test_create_project_폴더_아이디가_이상하면_거부(tmp_path):
+    with pytest.raises(RuntimeError, match="폴더 주소 또는 ID"):
+        create_project("봄 리그", "soccer", source_folder_id="https://x.y/z", path=tmp_path / "p.json")
+
+
+def test_create_project_네이버_링크가_이상하면_거부(tmp_path):
+    with pytest.raises(RuntimeError, match="네이버 경기 주소"):
+        create_project("봄 리그", "soccer", naver_game_url="https://naver.com", path=tmp_path / "p.json")
+
+
+def test_옛_파일은_폴더와_네이버_링크가_빈_문자열(tmp_path):
+    path = tmp_path / "projects.json"
+    created = create_project("봄 리그", "soccer", path=path)
+    assert created.source_folder_id == ""
+    assert created.naver_game_url == ""
+
+
+def test_update_source_folder_저장하고_비울_수_있다(tmp_path):
+    from ui.projects import update_source_folder
+
+    path = tmp_path / "projects.json"
+    created = create_project("봄 리그", "soccer", path=path)
+    changed = update_source_folder(created.project_id, "1AbCdEfGhIjKlMnOpQ", path=path)
+    assert load_projects(path=path)[0].source_folder_id == "1AbCdEfGhIjKlMnOpQ"
+    assert changed.created_at == created.created_at
+    update_source_folder(created.project_id, "", path=path)
+    assert load_projects(path=path)[0].source_folder_id == ""
+    with pytest.raises(RuntimeError, match="폴더 주소 또는 ID"):
+        update_source_folder(created.project_id, "??", path=path)

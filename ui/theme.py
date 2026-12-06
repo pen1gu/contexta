@@ -470,21 +470,124 @@ button[kind="tertiary"]:hover:not(:disabled) {
     word-break: keep-all;
 }
 
-/* 종목 카드 */
-[class*="st-key-card_sport_"] {
-    box-sizing: border-box !important;
-    width: 100% !important;
-}
-
-[class*="st-key-card_sport_"] [data-testid="stHeading"] h3 {
-    font-size: 0.95rem !important;
-    word-break: keep-all !important;
-    overflow-wrap: break-word !important;
-}
-
 h1, [data-testid="stCaptionContainer"] {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
+}
+
+/* 새 프로젝트 마법사 */
+.ctx-steps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin: 0.25rem 0 1.25rem;
+}
+
+.ctx-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.875rem;
+    color: var(--ctx-muted);
+    white-space: nowrap;
+}
+
+.ctx-step-n {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid var(--ctx-border-strong);
+    font-size: 0.75rem;
+    font-weight: 600;
+    background: var(--ctx-bg);
+}
+
+.ctx-step.is-active {
+    color: var(--ctx-text);
+    font-weight: 600;
+}
+
+.ctx-step.is-active .ctx-step-n {
+    background: var(--ctx-accent);
+    border-color: var(--ctx-accent);
+    color: #ffffff;
+}
+
+.ctx-step.is-done .ctx-step-n {
+    background: var(--ctx-accent-soft);
+    border-color: var(--ctx-accent-soft);
+    color: #1b5fa8;
+}
+
+.ctx-step-line {
+    width: 28px;
+    height: 1px;
+    background: var(--ctx-border-strong);
+}
+
+.st-key-card_wizard {
+    padding: 0.5rem 0.5rem 0.25rem;
+}
+
+.ctx-help {
+    font-size: 0.8125rem;
+    color: var(--ctx-muted);
+    margin: 0 0 0.5rem;
+    word-break: keep-all;
+}
+
+.ctx-loaded {
+    border: 1px solid var(--ctx-border);
+    background: var(--ctx-bg-soft);
+    border-radius: var(--ctx-radius);
+    padding: 0.75rem 1rem;
+    margin: 0.25rem 0 1rem;
+}
+
+.ctx-loaded-title {
+    font-weight: 600;
+    margin-bottom: 0.15rem;
+    word-break: keep-all;
+}
+
+.ctx-loaded-meta {
+    font-size: 0.8125rem;
+    color: var(--ctx-muted);
+    line-height: 1.5;
+}
+
+/* 종목 선택 */
+.st-key-sport_grid {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0.5rem !important;
+}
+
+.st-key-sport_grid button {
+    min-height: 2.5rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.st-key-sport_grid button p {
+    word-break: keep-all;
+    overflow-wrap: normal;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+    font-size: 0.875rem;
+}
+
+.ctx-link a {
+    color: var(--ctx-accent);
+    text-decoration: none;
+}
+
+.ctx-link a:hover {
+    text-decoration: underline;
 }
 </style>
 """
