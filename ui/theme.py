@@ -731,6 +731,64 @@ h1, [data-testid="stCaptionContainer"] {
     display: flex;
     justify-content: center;
 }
+
+/* 사진 검색 */
+.st-key-card_search_form {
+    padding: 0.5rem 0.5rem 0.25rem;
+}
+
+.ctx-field-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    margin-bottom: 0.4rem;
+}
+
+.ctx-field-n {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--ctx-accent-soft);
+    color: #1b5fa8;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.ctx-result-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1.25rem 0 0.5rem;
+}
+
+.ctx-result-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    word-break: keep-all;
+}
+
+.ctx-note {
+    font-size: 0.8125rem;
+    color: var(--ctx-muted);
+    margin: 0.25rem 0 1rem;
+    word-break: keep-all;
+}
+
+.st-key-result_grid {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 0.75rem !important;
+}
+
+.st-key-result_grid [data-testid="stImage"] img {
+    border-radius: 6px;
+}
 </style>
 """
 
