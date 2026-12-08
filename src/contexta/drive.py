@@ -175,3 +175,103 @@ def _is_rate_limited(response) -> bool:
         if isinstance(item, dict)
     }
     return bool(reasons & _RATE_LIMIT_REASONS)
+
+
+def find_or_create_folder(service, parent_folder_id: str, folder_name: str) -> str:
+    """부모 폴더 안에서 이름으로 폴더를 찾거나 없으면 만든다. 폴더 ID를 반환한다."""
+    folder_name_clean = folder_name.strip()
+    if not folder_name_clean:
+        raise ValueError("폴더 이름이 비어 있습니다.")
+    
+    # 먼저 같은 이름의 폴더가 있는지 검색
+    query = (
+        f"'{parent_folder_id}' in parents "
+        f"and mimeType = 'application/vnd.google-apps.folder' "
+        f"and name = '{_escape_query(folder_name_clean)}' "
+        "and trashed = false"
+    )
+    response = (
+        service.files()
+        .list(q=query, pageSize=1, fields="files(id, name)")
+        .execute()
+    )
+    files = response.get("files", [])
+    if files:
+        return files[0]["id"]
+    
+    # 없으면 새로 만든다
+    folder_metadata = {
+        "name": folder_name_clean,
+        "mimeType": "application/vnd.google-apps.folder",
+        "parents": [parent_folder_id],
+    }
+    folder = service.files().create(body=folder_metadata, fields="id").execute()
+    return folder["id"]
+
+
+def copy_files_to_folder(
+    service, file_ids: list[str], target_folder_id: str, existing_names: set[str] | None = None
+) -> tuple[int, int]:
+    """파일들을 대상 폴더로 복사한다. (새로 복사된 개수, 이미 존재하여 건너뛴 개수) 반환
+    
+    바로가기(shortcut)가 아닌 실제 파일 복사를 사용합니다.
+    바로가기는 원본 파일에 대한 접근 권한이 필요하지만,
+    복사본은 대상 폴더에서 독립적으로 관리할 수 있습니다.
+    """
+    if existing_names is None:
+        existing_names = _get_folder_file_names(service, target_folder_id)
+    
+    copied_count = 0
+    skipped_count = 0
+    
+    for file_id in file_ids:
+        try:
+            # 원본 파일 정보 가져오기
+            original = service.files().get(fileId=file_id, fields="name").execute()
+            file_name = original.get("name", "")
+            
+            # 같은 이름의 파일이 이미 있으면 건너뛰기
+            if file_name in existing_names:
+                skipped_count += 1
+                continue
+            
+            # 파일 복사
+            copy_metadata = {
+                "name": file_name,
+                "parents": [target_folder_id],
+            }
+            service.files().copy(fileId=file_id, body=copy_metadata).execute()
+            existing_names.add(file_name)
+            copied_count += 1
+        except Exception:
+            # 개별 파일 복사 실패는 건너뛰고 계속 진행
+            continue
+    
+    return copied_count, skipped_count
+
+
+def _get_folder_file_names(service, folder_id: str) -> set[str]:
+    """폴더 안의 모든 파일 이름 목록을 가져온다."""
+    query = f"'{folder_id}' in parents and trashed = false"
+    names: set[str] = set()
+    page_token = None
+    
+    while True:
+        response = (
+            service.files()
+            .list(q=query, pageSize=PAGE_SIZE, fields="nextPageToken, files(name)", pageToken=page_token)
+            .execute()
+        )
+        for file_item in response.get("files", []):
+            if "name" in file_item:
+                names.add(file_item["name"])
+        page_token = response.get("nextPageToken")
+        if not page_token:
+            break
+    
+    return names
+
+
+def _escape_query(text: str) -> str:
+    """Drive API 쿼리 문자열에서 이스케이프가 필요한 문자를 처리한다."""
+    return text.replace("\\", "\\\\").replace("'", "\\'")

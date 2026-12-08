@@ -12,11 +12,21 @@ from google_auth_httplib2 import AuthorizedHttp
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
+SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CREDENTIALS_PATH = PROJECT_ROOT / "credentials.json"
 TOKEN_PATH = PROJECT_ROOT / "token.json"
 _DRIVE_HTTP_TIMEOUT_SECONDS = 60
+
+
+class InsufficientScopeError(Exception):
+    """저장된 토큰이 필요한 권한을 갖고 있지 않을 때."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Google Drive 권한이 부족합니다. "
+            "앱을 다시 시작하여 Google 로그인을 새로 진행해 주세요."
+        )
 
 
 class CredentialsMissingError(FileNotFoundError):
@@ -40,6 +50,7 @@ def load_credentials() -> Credentials:
     ensure_credentials_file()
     credentials = _read_token()
     if credentials and credentials.valid:
+        _check_scopes(credentials)
         return credentials
     if credentials and credentials.expired and credentials.refresh_token:
         try:
@@ -47,12 +58,25 @@ def load_credentials() -> Credentials:
         except RefreshError:
             credentials = None
         else:
+            _check_scopes(credentials)
             _write_token(credentials)
             return credentials
     flow = InstalledAppFlow.from_client_secrets_file(str(CREDENTIALS_PATH), SCOPES)
     credentials = flow.run_local_server(port=0, prompt="consent")
     _write_token(credentials)
     return credentials
+
+
+def _check_scopes(credentials: Credentials) -> None:
+    """토큰이 필요한 권한을 갖고 있는지 확인한다."""
+    if not credentials.scopes:
+        return
+    
+    has_file_scope = "https://www.googleapis.com/auth/drive.file" in credentials.scopes
+    has_full_scope = "https://www.googleapis.com/auth/drive" in credentials.scopes
+    
+    if not (has_file_scope or has_full_scope):
+        raise InsufficientScopeError()
 
 
 def access_token(credentials: Credentials) -> str:

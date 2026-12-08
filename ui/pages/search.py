@@ -12,12 +12,14 @@ from google.auth.exceptions import RefreshError
 
 from contexta.auth import (
     CredentialsMissingError,
+    InsufficientScopeError,
     build_drive_service,
     ensure_credentials_file,
     load_credentials,
     refresh_access_token,
     CREDENTIALS_PATH,
 )
+from contexta.drive import find_or_create_folder, copy_files_to_folder
 from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
 from contexta.scan import MatchThumbnail, ScanResult, scan_folder
 
@@ -301,7 +303,11 @@ def _run_search(
         _fail(head, progress, f"검색에 실패했습니다: {error}")
     else:
         st.session_state[_RESULT_KEY] = result
-        st.session_state[_META_KEY] = {"project_id": project.project_id, "label": label}
+        st.session_state[_META_KEY] = {
+            "project_id": project.project_id,
+            "label": label,
+            "folder_id": folder_id,
+        }
         st.rerun()
 
 
@@ -403,18 +409,16 @@ def _render_result(project: Project, label: str, result: ScanResult) -> None:
     if not result.matches:
         st.info("매칭된 사진이 없습니다. 기준 사진을 바꾸거나 다른 폴더로 다시 찾아 보세요.")
         return
-    st.button(
+    
+    folder_id_value = st.session_state.get(_META_KEY, {}).get("folder_id", "")
+    
+    if st.button(
         "인물별 폴더로 저장",
         key="save_person_folder",
         type="primary",
-        disabled=True,
-        help="다음 업데이트에서 제공됩니다.",
-    )
-    st.markdown(
-        '<div class="ctx-note">폴더 저장은 다음 업데이트에서 제공됩니다. 지금은 드라이브를 읽기 전용으로만 '
-        f"연결해서 폴더를 만들거나 사진을 복사할 수 없어요. 저장될 위치(예정): {escape(project.name)} / {escape(label)}</div>",
-        unsafe_allow_html=True,
-    )
+    ):
+        _save_to_person_folder(project, label, result, folder_id_value)
+    
     with st.container(key="result_grid"):
         for index, match in enumerate(result.matches):
             with st.container(border=True, key=f"card_match_{index}"):
@@ -439,6 +443,82 @@ def _render_google_status() -> None:
             "Google Cloud에서 Drive API를 활성화하고, OAuth 클라이언트를 데스크톱 앱으로 만든 뒤 "
             "받은 JSON을 루트의 credentials.json으로 저장해 주세요."
         )
+
+
+def _save_to_person_folder(project: Project, label: str, result: ScanResult, source_folder_id: str) -> None:
+    """매칭된 사진들을 선수 이름의 폴더로 복사한다."""
+    if not result.matches:
+        st.warning("저장할 사진이 없습니다.")
+        return
+    
+    if not source_folder_id:
+        st.error("원본 폴더 ID를 찾을 수 없습니다.")
+        return
+    
+    progress = st.progress(0.0, text="드라이브 연결 중...")
+    
+    try:
+        service, credentials = _drive_client()
+    except InsufficientScopeError as error:
+        st.error(str(error))
+        st.info("💡 token.json 파일을 삭제한 후 앱을 다시 시작하면 Google 로그인을 새로 진행할 수 있습니다.")
+        return
+    except Exception as error:
+        logger.exception("드라이브 연결 실패")
+        st.error(f"드라이브에 연결하지 못했습니다: {error}")
+        return
+    
+    progress.progress(0.2, text="폴더 준비 중...")
+    
+    try:
+        # 프로젝트 이름의 폴더를 찾거나 만든다
+        project_folder_id = find_or_create_folder(service, source_folder_id, project.name)
+        
+        # 선수 이름의 폴더를 만든다
+        person_folder_id = find_or_create_folder(service, project_folder_id, label)
+        
+        progress.progress(0.4, text="파일 복사 중...")
+        
+        # 매칭된 파일들의 ID를 추출
+        file_ids = [match.filename for match in result.matches]
+        
+        # 실제로는 Drive API에서 파일 목록을 다시 가져와야 함
+        # scan_folder가 반환하는 matches에는 file_id가 없으므로
+        # 원본 폴더에서 파일 이름으로 ID를 찾아야 함
+        from contexta.drive import list_image_files
+        all_files = list_image_files(service, source_folder_id)
+        
+        # 파일 이름으로 ID 매핑
+        name_to_id = {file_item.get("name"): file_item.get("id") for file_item in all_files if file_item.get("id")}
+        file_ids_to_copy = [name_to_id[match.filename] for match in result.matches if match.filename in name_to_id]
+        
+        if not file_ids_to_copy:
+            st.warning("복사할 파일을 찾지 못했습니다.")
+            return
+        
+        progress.progress(0.6, text=f"{len(file_ids_to_copy)}개 파일 복사 중...")
+        
+        copied_count, skipped_count = copy_files_to_folder(service, file_ids_to_copy, person_folder_id)
+        
+        progress.progress(1.0, text="완료!")
+        progress.empty()
+        
+        # 폴더 링크 생성
+        folder_url = f"https://drive.google.com/drive/folders/{person_folder_id}"
+        
+        st.success(
+            f"✅ 저장 완료: {copied_count}개 파일 복사됨"
+            + (f", {skipped_count}개 이미 존재" if skipped_count > 0 else "")
+        )
+        st.markdown(
+            f'<div class="ctx-link">📁 <a href="{folder_url}" target="_blank">{escape(project.name)} / {escape(label)}</a></div>',
+            unsafe_allow_html=True,
+        )
+        
+    except Exception as error:
+        logger.exception("폴더 저장 실패")
+        progress.empty()
+        st.error(f"폴더에 저장하지 못했습니다: {error}")
 
 
 def _go_home() -> None:
