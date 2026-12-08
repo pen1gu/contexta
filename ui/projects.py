@@ -17,6 +17,7 @@ _MANUAL_PERSON_PREFIX = "manual:"
 _EVENT_TITLE_MAX = 80
 _FOLDER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{10,}$")
 _NAVER_GAME_URL_PATTERN = re.compile(r"^https?://\S+/game/\d+")
+_GAME_ID_PATTERN = re.compile(r"/game/(\d+)")
 
 
 @dataclass(frozen=True)
@@ -270,6 +271,51 @@ def update_event_info(
     return _update_project(project_id, path, change)
 
 
+def connect_naver_game(
+    project_id: str,
+    naver_game_url: str,
+    timeline: tuple[TimelineEvent, ...] | list[TimelineEvent],
+    highlight_ids: tuple[str, ...] | list[str],
+    roster: tuple[RosterPerson, ...] | list[RosterPerson],
+    *,
+    event_title: str = "",
+    event_date: str = "",
+    path: Path = PROJECTS_PATH,
+) -> Project:
+    """만든 뒤에도 네이버 경기를 연결하거나 바꾼다. 새 프로젝트 만들기와 같은 데이터를 저장한다.
+
+    경기 제목과 날짜는 프로젝트에 비어 있을 때만 불러온 값으로 채운다.
+    다른 경기로 바꾸면 타임라인과 하이라이트도 새 경기로 바꾸고, 같은 경기면 있던 값을 남긴다.
+    명단은 save_imported_game 규칙대로 불러온 선수로 바꾸고 직접 추가한 선수는 남긴다.
+    """
+    cleaned_url = _checked_game_url(naver_game_url)
+    if not cleaned_url:
+        raise RuntimeError("네이버 경기 주소를 확인하지 못했습니다.")
+    project = find_project(project_id, path=path)
+    if project is None:
+        raise RuntimeError("프로젝트를 찾지 못했습니다.")
+    other_game = bool(project.naver_game_url) and _game_id(project.naver_game_url) != _game_id(cleaned_url)
+    update_event_info(
+        project_id,
+        event_title=None if project.event_title else (event_title or None),
+        event_date=None if project.event_date else (event_date or None),
+        naver_game_url=cleaned_url,
+        path=path,
+    )
+    return save_imported_game(
+        project_id,
+        timeline if other_game else (project.timeline or timeline),
+        highlight_ids if other_game else (project.highlight_ids or highlight_ids),
+        roster,
+        path=path,
+    )
+
+
+def disconnect_naver_game(project_id: str, *, path: Path = PROJECTS_PATH) -> Project:
+    """네이버 경기 링크만 지운다. 불러온 타임라인, 명단, 경기 제목과 날짜는 남긴다."""
+    return update_event_info(project_id, naver_game_url="", path=path)
+
+
 def touch_project(project_id: str, *, path: Path = PROJECTS_PATH) -> Project:
     """프로젝트를 연 시각을 마지막 작업 시각으로 남긴다."""
     return _update_project(project_id, path, lambda project: project)
@@ -448,6 +494,11 @@ def _checked_date(text: str) -> str:
         except ValueError as error:
             raise RuntimeError("경기 날짜는 2026-12-06 모양으로 입력해 주세요.") from error
     return cleaned
+
+
+def _game_id(url: str) -> str:
+    matched = _GAME_ID_PATTERN.search(url)
+    return matched.group(1) if matched else ""
 
 
 def _checked_game_url(text: str) -> str:

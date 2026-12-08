@@ -465,6 +465,44 @@ button[kind="tertiary"]:hover:not(:disabled) {
     gap: 1rem 1.5rem;
 }
 
+.st-key-hub_info_grid {
+    padding-bottom: 0.5rem;
+}
+
+.st-key-hub_info_grid [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1rem 1.5rem;
+}
+
+.st-key-hub_info_grid [data-testid="stColumn"] {
+    width: auto !important;
+    min-width: 0 !important;
+    flex: none !important;
+}
+
+[class*="st-key-hub_naver_actions_"] {
+    gap: 0.25rem 0.75rem !important;
+    margin-top: 0.1rem;
+}
+
+[class*="st-key-hub_naver_actions_"] button {
+    min-height: 1.6rem;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 0.8125rem;
+}
+
+[class*="st-key-hub_naver_actions_"] button p {
+    font-size: 0.8125rem;
+}
+
+.st-key-hub_naver_form_box {
+    border-top: 1px solid var(--ctx-border);
+    padding-top: 0.75rem;
+    margin-top: 0.25rem;
+}
+
 .ctx-info-item {
     display: flex;
     flex-direction: column;
