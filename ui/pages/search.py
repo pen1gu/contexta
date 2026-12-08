@@ -28,6 +28,7 @@ from contexta.scan import MatchThumbnail, ScanResult, scan_folder
 
 from ui.mock_data import find_sport
 from ui.naver_album import Album, AlbumPhoto, album_id_from_url, find_photos_by_player_name, load_album
+from ui.naver_photo_import import IMPORT_FOLDER_NAME, ImportResult, import_album_photos
 from ui.projects import Project, find_project, update_source_folder
 from ui.routing import home_page
 from ui.search_model import MANUAL_CHOICE, player_choices, result_label, search_error
@@ -39,6 +40,7 @@ _RESULT_KEY = "search_result"
 _META_KEY = "search_result_meta"
 _ALBUM_KEY = "search_naver_album"
 _SELECTED_PHOTOS_KEY = "search_selected_photos"
+_ALBUM_SAVE_KEY = "search_album_drive_save"
 
 
 def render() -> None:
@@ -51,11 +53,11 @@ def render() -> None:
     sport_name = sport.name if sport is not None else "종목을 찾지 못했습니다."
     st.caption(f"{project.name} · {sport_name}")
     _render_google_status()
-    label, uploaded, folder_input, save_folder = _render_form(project)
+    label, uploaded, folder_input, save_folder, include_subfolders = _render_form(project)
     error = search_error(label, uploaded is not None, folder_input)
     if st.button("검색 시작", key="search_start", type="primary", disabled=bool(error)):
         if uploaded is not None:
-            _run_search(project, label, uploaded, folder_input, save_folder)
+            _run_search(project, label, uploaded, folder_input, save_folder, include_subfolders)
     if error:
         st.caption(error)
     meta = st.session_state.get(_META_KEY)
@@ -68,7 +70,7 @@ def render() -> None:
         _render_result(project, str(meta.get("label") or ""), result)
 
 
-def _render_form(project: Project) -> tuple[str, object, str, bool]:
+def _render_form(project: Project) -> tuple[str, object, str, bool, bool]:
     with st.container(border=True, key="card_search_form"):
         player_column, photo_column, folder_column = st.columns(3, gap="large")
         with player_column:
@@ -87,7 +89,12 @@ def _render_form(project: Project) -> tuple[str, object, str, bool]:
                 label_visibility="collapsed",
             )
             save_folder = _render_folder_hint(project, folder_input)
-    return label, uploaded, folder_input, save_folder
+            include_subfolders = st.checkbox(
+                "하위 폴더 포함 (네이버 스포츠 사진 등)",
+                value=True,
+                key=f"search_subfolders_{project.project_id}",
+            )
+    return label, uploaded, folder_input, save_folder, include_subfolders
 
 
 def _field_title(number: int, text: str) -> str:
@@ -155,6 +162,7 @@ def _render_naver_album_input(project: Project) -> None:
                 album = load_album(album_url)
                 st.session_state[_ALBUM_KEY] = album
                 st.session_state[_SELECTED_PHOTOS_KEY] = []
+                _save_album_to_drive(project, album)
                 st.success(f"✓ {len(album.photos)}장의 사진을 불러왔습니다.")
                 st.rerun()
             except Exception as error:
@@ -163,10 +171,70 @@ def _render_naver_album_input(project: Project) -> None:
     album = st.session_state.get(_ALBUM_KEY)
     if isinstance(album, Album):
         st.info(f"✓ 앨범 불러옴: {album.title or album.album_id} ({len(album.photos)}장)")
+        _render_album_save_notice(project, album)
         if st.button("앨범 지우기", key=f"clear_album_{project.project_id}", type="secondary"):
             st.session_state.pop(_ALBUM_KEY, None)
             st.session_state.pop(_SELECTED_PHOTOS_KEY, None)
+            st.session_state.pop(_ALBUM_SAVE_KEY, None)
             st.rerun()
+
+
+def _save_album_to_drive(project: Project, album: Album) -> None:
+    """불러온 앨범 사진을 프로젝트 사진 폴더의 '네이버 스포츠 사진'에 올린다. 이미 있는 사진은 건너뛴다."""
+    key = (project.project_id, album.album_id)
+    if not project.source_folder_id:
+        st.session_state[_ALBUM_SAVE_KEY] = (
+            key,
+            "info",
+            "프로젝트에 사진 폴더가 없어 드라이브에 저장하지 않았습니다.",
+            "",
+        )
+        return
+    try:
+        service, _ = _drive_client()
+        bar = st.progress(0.0, text=f'"{IMPORT_FOLDER_NAME}" 폴더에 저장 중')
+
+        def on_progress(done: int, total: int) -> None:
+            bar.progress(min(1.0, done / total) if total else 1.0, text=f"드라이브에 저장 중 {done}/{total}")
+
+        result = import_album_photos(service, project.source_folder_id, album, progress=on_progress)
+    except (DriveLoginRequiredError, InsufficientScopeError, CredentialsMissingError) as error:
+        st.session_state[_ALBUM_SAVE_KEY] = (key, "warning", f"드라이브에 저장하지 않았습니다. {error}", "")
+        return
+    except Exception as error:
+        logger.exception("앨범 사진을 드라이브에 저장하지 못했습니다.")
+        st.session_state[_ALBUM_SAVE_KEY] = (key, "warning", f"드라이브에 저장하지 못했습니다: {error}", "")
+        return
+    bar.empty()
+    st.session_state[_ALBUM_SAVE_KEY] = (key, "success", _album_save_text(result), result.folder_id)
+
+
+def _album_save_text(result: ImportResult) -> str:
+    text = f'"{IMPORT_FOLDER_NAME}" 폴더에 {result.uploaded}장 저장했습니다.'
+    if result.skipped:
+        text += f" 이미 있던 {result.skipped}장은 건너뛰었습니다."
+    if result.failed:
+        text += f" {len(result.failed)}장은 저장하지 못했습니다. '드라이브에 다시 저장'을 눌러 다시 시도해 주세요."
+    return text
+
+
+def _render_album_save_notice(project: Project, album: Album) -> None:
+    saved = st.session_state.get(_ALBUM_SAVE_KEY)
+    if isinstance(saved, tuple) and len(saved) == 4 and saved[0] == (project.project_id, album.album_id):
+        _, kind, message, folder_id = saved
+        {"success": st.success, "warning": st.warning}.get(kind, st.info)(message)
+        if folder_id:
+            st.markdown(
+                '<span class="ctx-link">'
+                f'<a href="https://drive.google.com/drive/folders/{escape(folder_id, quote=True)}" target="_blank" '
+                f'rel="noopener noreferrer">드라이브의 "{IMPORT_FOLDER_NAME}" 폴더 열기</a></span>',
+                unsafe_allow_html=True,
+            )
+    if project.source_folder_id and st.button(
+        "드라이브에 다시 저장", key=f"album_resave_{project.project_id}", type="tertiary"
+    ):
+        _save_album_to_drive(project, album)
+        st.rerun()
 
 
 def _render_album_photo_selector(album: Album, player_name: str, project: Project) -> object:
@@ -256,7 +324,12 @@ def _render_folder_hint(project: Project, folder_input: str) -> bool:
 
 
 def _run_search(
-    project: Project, label: str, reference_obj: object, folder_input: str, save_folder: bool
+    project: Project,
+    label: str,
+    reference_obj: object,
+    folder_input: str,
+    save_folder: bool,
+    include_subfolders: bool = True,
 ) -> None:
     folder_id = folder_id_from_input(folder_input)
     if save_folder:
@@ -287,6 +360,7 @@ def _run_search(
             with st.container(border=True, key=f"card_match_live_{len(found)}"):
                 st.image(match.content, width="stretch")
                 st.caption(f"{label} · {match.filename}")
+                _render_drive_link(match)
 
     show_head(True)
     try:
@@ -294,7 +368,7 @@ def _run_search(
             image_bytes = reference_obj.getvalue()
         else:
             image_bytes = reference_obj.getvalue()
-        result = _search(image_bytes, folder_id, progress, on_match)
+        result = _search(image_bytes, folder_id, progress, on_match, include_subfolders)
     except CredentialsMissingError as error:
         _fail(head, progress, str(error))
     except (DriveLoginRequiredError, InsufficientScopeError) as error:
@@ -322,7 +396,9 @@ def _fail(head, progress, message: str) -> None:
     st.error(message)
 
 
-def _search(image_bytes: bytes, folder_id_value: str, progress, on_match) -> ScanResult:
+def _search(
+    image_bytes: bytes, folder_id_value: str, progress, on_match, include_subfolders: bool = True
+) -> ScanResult:
     _PREP_END = 0.15
     _STAGE_VIEWS = {
         "detector": (0.0, "얼굴 검출 모델 준비 중"),
@@ -363,7 +439,13 @@ def _search(image_bytes: bytes, folder_id_value: str, progress, on_match) -> Sca
 
     try:
         return scan_folder(
-            service, credentials, folder_id_value, reference, on_progress, on_match=on_match
+            service,
+            credentials,
+            folder_id_value,
+            reference,
+            on_progress,
+            on_match=on_match,
+            include_subfolders=include_subfolders,
         )
     except Exception as error:
         logger.exception("폴더 스캔 실패")
@@ -432,6 +514,18 @@ def _render_result(project: Project, label: str, result: ScanResult) -> None:
             with st.container(border=True, key=f"card_match_{index}"):
                 st.image(match.content, width="stretch")
                 st.caption(f"{label} · {match.filename}")
+                _render_drive_link(match)
+
+
+def _render_drive_link(match: MatchThumbnail) -> None:
+    if not match.drive_link:
+        return
+    st.markdown(
+        '<span class="ctx-link">'
+        f'<a href="{escape(match.drive_link, quote=True)}" target="_blank" '
+        'rel="noopener noreferrer">드라이브에서 열기</a></span>',
+        unsafe_allow_html=True,
+    )
 
 
 def _current_project() -> Project | None:
@@ -494,19 +588,9 @@ def _save_to_person_folder(project: Project, label: str, result: ScanResult, sou
         
         progress.progress(0.4, text="파일 복사 중...")
         
-        # 매칭된 파일들의 ID를 추출
-        file_ids = [match.filename for match in result.matches]
-        
-        # 실제로는 Drive API에서 파일 목록을 다시 가져와야 함
-        # scan_folder가 반환하는 matches에는 file_id가 없으므로
-        # 원본 폴더에서 파일 이름으로 ID를 찾아야 함
-        from contexta.drive import list_image_files
-        all_files = list_image_files(service, source_folder_id)
-        
-        # 파일 이름으로 ID 매핑
-        name_to_id = {file_item.get("name"): file_item.get("id") for file_item in all_files if file_item.get("id")}
-        file_ids_to_copy = [name_to_id[match.filename] for match in result.matches if match.filename in name_to_id]
-        
+        # 검색 결과에 담긴 드라이브 파일 ID를 쓴다. 하위 폴더의 사진도 찾을 수 있다.
+        file_ids_to_copy = list(dict.fromkeys(match.file_id for match in result.matches if match.file_id))
+
         if not file_ids_to_copy:
             st.warning("복사할 파일을 찾지 못했습니다.")
             return

@@ -13,6 +13,12 @@ MAX_WORKERS = 4
 MAX_DOWNLOAD_ATTEMPTS = 5
 _REQUEST_TIMEOUT_SECONDS = 30
 _SIZE_SUFFIX = re.compile(r"=s\d+")
+_FOLDER_MIME = "application/vnd.google-apps.folder"
+_SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
+_TREE_FIELDS = (
+    "nextPageToken, files(id, name, mimeType, md5Checksum, thumbnailLink, webViewLink, "
+    "shortcutDetails(targetId, targetMimeType))"
+)
 _RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
 _DRIVE_FOLDER_URL_PATTERN = re.compile(
     r"drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|open\?id=)([a-zA-Z0-9_-]+)"
@@ -66,7 +72,7 @@ def list_image_files(service, folder_id: str) -> list[dict]:
             .list(
                 q=query,
                 pageSize=PAGE_SIZE,
-                fields="nextPageToken, files(id, name, mimeType, md5Checksum, thumbnailLink)",
+                fields="nextPageToken, files(id, name, mimeType, md5Checksum, thumbnailLink, webViewLink)",
                 pageToken=page_token,
             )
             .execute()
@@ -75,6 +81,82 @@ def list_image_files(service, folder_id: str) -> list[dict]:
         page_token = response.get("nextPageToken")
         if not page_token:
             return files
+
+
+def list_image_files_in_tree(service, folder_id: str) -> list[dict]:
+    """폴더와 그 아래 모든 하위 폴더의 이미지를 가져온다.
+
+    이미 들른 폴더는 다시 들어가지 않아 바로가기나 순환으로 무한 반복하지 않는다.
+    폴더 바로가기는 대상 폴더로 들어가고, 이미지 바로가기는 대상이 목록에 없을 때만 대상 파일로 넣는다.
+    같은 파일은 한 번만 넣는다.
+    """
+    images: list[dict] = []
+    seen_files: set[str] = set()
+    visited: set[str] = set()
+    queue = [folder_id.strip()]
+    shortcut_targets: list[str] = []
+    while queue:
+        current = queue.pop(0)
+        if current in visited:
+            continue
+        visited.add(current)
+        for item in _list_children(service, current):
+            mime = str(item.get("mimeType") or "")
+            item_id = str(item.get("id") or "")
+            if mime == _FOLDER_MIME:
+                queue.append(item_id)
+            elif mime == _SHORTCUT_MIME:
+                details = item.get("shortcutDetails") or {}
+                target_id = str(details.get("targetId") or "")
+                target_mime = str(details.get("targetMimeType") or "")
+                if not target_id:
+                    continue
+                if target_mime == _FOLDER_MIME:
+                    queue.append(target_id)
+                elif target_mime.startswith("image/"):
+                    shortcut_targets.append(target_id)
+            elif mime.startswith("image/") and item_id not in seen_files:
+                seen_files.add(item_id)
+                images.append(item)
+    for target_id in shortcut_targets:
+        if target_id in seen_files:
+            continue
+        target = _get_file(service, target_id)
+        if target is None or target.get("trashed") is True:
+            continue
+        seen_files.add(target_id)
+        images.append(target)
+    return images
+
+
+def _list_children(service, folder_id: str) -> list[dict]:
+    query = f"'{_escape_query(folder_id)}' in parents and trashed = false"
+    files: list[dict] = []
+    page_token = None
+    while True:
+        response = (
+            service.files()
+            .list(q=query, pageSize=PAGE_SIZE, fields=_TREE_FIELDS, pageToken=page_token)
+            .execute()
+        )
+        files.extend(response.get("files", []))
+        page_token = response.get("nextPageToken")
+        if not page_token:
+            return files
+
+
+def _get_file(service, file_id: str) -> dict | None:
+    try:
+        return (
+            service.files()
+            .get(
+                fileId=file_id,
+                fields="id, name, mimeType, md5Checksum, thumbnailLink, webViewLink, trashed",
+            )
+            .execute()
+        )
+    except Exception:
+        return None
 
 
 def download_thumbnail(
