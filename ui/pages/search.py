@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from html import escape
+from io import BytesIO
 
 import streamlit as st
 from google.auth.exceptions import RefreshError
@@ -21,6 +22,7 @@ from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prep
 from contexta.scan import MatchThumbnail, ScanResult, scan_folder
 
 from ui.mock_data import find_sport
+from ui.naver_album import Album, AlbumPhoto, album_id_from_url, find_photos_by_player_name, load_album
 from ui.projects import Project, find_project, update_source_folder
 from ui.routing import home_page
 from ui.search_model import MANUAL_CHOICE, player_choices, result_label, search_error
@@ -30,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 _RESULT_KEY = "search_result"
 _META_KEY = "search_result_meta"
+_ALBUM_KEY = "search_naver_album"
+_SELECTED_PHOTOS_KEY = "search_selected_photos"
 
 
 def render() -> None:
@@ -46,7 +50,7 @@ def render() -> None:
     error = search_error(label, uploaded is not None, folder_input)
     if st.button("검색 시작", key="search_start", type="primary", disabled=bool(error)):
         if uploaded is not None:
-            _run_search(project, label, uploaded.getvalue(), folder_input, save_folder)
+            _run_search(project, label, uploaded, folder_input, save_folder)
     if error:
         st.caption(error)
     meta = st.session_state.get(_META_KEY)
@@ -66,14 +70,7 @@ def _render_form(project: Project) -> tuple[str, object, str, bool]:
             label = _render_player_picker(project)
         with photo_column:
             st.markdown(_field_title(2, "기준 사진"), unsafe_allow_html=True)
-            uploaded = st.file_uploader(
-                "기준 사진",
-                type=["jpg", "jpeg", "png", "webp"],
-                help="얼굴이 잘 보이는 사진을 업로드하세요 (최대 200MB)",
-                label_visibility="collapsed",
-            )
-            if uploaded is not None:
-                st.image(uploaded, width=120)
+            uploaded = _render_reference_photo_picker(project, label)
         with folder_column:
             st.markdown(_field_title(3, "사진 폴더"), unsafe_allow_html=True)
             folder_input = st.text_input(
@@ -116,6 +113,114 @@ def _render_player_picker(project: Project) -> str:
     return result_label(project.roster, choice_id, manual_name)
 
 
+def _render_reference_photo_picker(project: Project, player_name: str) -> object:
+    """기준 사진 선택: 직접 업로드 또는 네이버 앨범에서 선택"""
+    _render_naver_album_input(project)
+    
+    album = st.session_state.get(_ALBUM_KEY)
+    if isinstance(album, Album) and player_name.strip():
+        return _render_album_photo_selector(album, player_name, project)
+    
+    uploaded = st.file_uploader(
+        "기준 사진",
+        type=["jpg", "jpeg", "png", "webp"],
+        help="얼굴이 잘 보이는 사진을 업로드하세요 (최대 200MB)",
+        label_visibility="collapsed",
+        key=f"ref_upload_{project.project_id}",
+    )
+    if uploaded is not None:
+        st.image(uploaded, width=120)
+    return uploaded
+
+
+def _render_naver_album_input(project: Project) -> None:
+    """네이버 앨범 URL 입력란"""
+    st.caption("네이버 포토 앨범에서 기준 사진 선택 (선택사항)")
+    album_url = st.text_input(
+        "네이버 앨범 URL",
+        value="",
+        placeholder="https://m.sports.naver.com/kfootball/photo/viewer?albumId=...",
+        key=f"naver_album_url_{project.project_id}",
+        label_visibility="collapsed",
+    )
+    
+    if album_url.strip():
+        if st.button("앨범 불러오기", key=f"load_album_{project.project_id}", type="secondary"):
+            try:
+                album = load_album(album_url)
+                st.session_state[_ALBUM_KEY] = album
+                st.session_state[_SELECTED_PHOTOS_KEY] = []
+                st.success(f"✓ {len(album.photos)}장의 사진을 불러왔습니다.")
+                st.rerun()
+            except Exception as error:
+                st.error(f"앨범을 불러오지 못했습니다: {error}")
+    
+    album = st.session_state.get(_ALBUM_KEY)
+    if isinstance(album, Album):
+        st.info(f"✓ 앨범 불러옴: {album.title or album.album_id} ({len(album.photos)}장)")
+        if st.button("앨범 지우기", key=f"clear_album_{project.project_id}", type="secondary"):
+            st.session_state.pop(_ALBUM_KEY, None)
+            st.session_state.pop(_SELECTED_PHOTOS_KEY, None)
+            st.rerun()
+
+
+def _render_album_photo_selector(album: Album, player_name: str, project: Project) -> object:
+    """앨범에서 선수 이름과 매칭되는 사진들을 보여주고 선택할 수 있게 함"""
+    matched_photos = find_photos_by_player_name(album.photos, player_name)
+    
+    if not matched_photos:
+        st.warning(f"'{player_name}' 이름이 캡션에 포함된 사진이 없습니다. 사진을 직접 업로드하세요.")
+        uploaded = st.file_uploader(
+            "기준 사진",
+            type=["jpg", "jpeg", "png", "webp"],
+            help="얼굴이 잘 보이는 사진을 업로드하세요 (최대 200MB)",
+            label_visibility="collapsed",
+            key=f"ref_upload_fallback_{project.project_id}",
+        )
+        if uploaded is not None:
+            st.image(uploaded, width=120)
+        return uploaded
+    
+    st.caption(f"'{player_name}' 이름이 캡션에 포함된 사진 {len(matched_photos)}장")
+    
+    selected_photo_ids = st.session_state.get(_SELECTED_PHOTOS_KEY, [])
+    if not selected_photo_ids:
+        selected_photo_ids = [photo.photo_id for photo in matched_photos]
+        st.session_state[_SELECTED_PHOTOS_KEY] = selected_photo_ids
+    
+    with st.expander(f"기준 사진 선택 ({len(selected_photo_ids)}/{len(matched_photos)}장)", expanded=False):
+        for photo in matched_photos:
+            is_selected = photo.photo_id in selected_photo_ids
+            if st.checkbox(
+                f"{photo.title[:60]}...",
+                value=is_selected,
+                key=f"photo_select_{photo.photo_id}",
+            ):
+                if photo.photo_id not in selected_photo_ids:
+                    selected_photo_ids.append(photo.photo_id)
+            else:
+                if photo.photo_id in selected_photo_ids:
+                    selected_photo_ids.remove(photo.photo_id)
+    
+    st.session_state[_SELECTED_PHOTOS_KEY] = selected_photo_ids
+    
+    if selected_photo_ids:
+        st.caption(f"선택된 사진 {len(selected_photo_ids)}장을 기준으로 검색합니다.")
+        return _create_album_reference_object(matched_photos, selected_photo_ids)
+    else:
+        st.warning("기준 사진을 하나 이상 선택하세요.")
+        return None
+
+
+def _create_album_reference_object(photos: tuple[AlbumPhoto, ...], selected_ids: list[str]) -> object:
+    """선택된 앨범 사진들을 file-like 객체로 반환 (첫 번째 사진만)"""
+    selected_photos = [photo for photo in photos if photo.photo_id in selected_ids]
+    if not selected_photos:
+        return None
+    
+    return _AlbumReferenceWrapper(selected_photos)
+
+
 def _render_folder_hint(project: Project, folder_input: str) -> bool:
     try:
         folder_id = folder_id_from_input(folder_input)
@@ -134,7 +239,7 @@ def _render_folder_hint(project: Project, folder_input: str) -> bool:
 
 
 def _run_search(
-    project: Project, label: str, image_bytes: bytes, folder_input: str, save_folder: bool
+    project: Project, label: str, reference_obj: object, folder_input: str, save_folder: bool
 ) -> None:
     folder_id = folder_id_from_input(folder_input)
     if save_folder:
@@ -168,6 +273,10 @@ def _run_search(
 
     show_head(True)
     try:
+        if isinstance(reference_obj, _AlbumReferenceWrapper):
+            image_bytes = reference_obj.getvalue()
+        else:
+            image_bytes = reference_obj.getvalue()
         result = _search(image_bytes, folder_id, progress, on_match)
     except CredentialsMissingError as error:
         _fail(head, progress, str(error))
@@ -326,3 +435,34 @@ def _go_home() -> None:
         st.error("이동할 화면을 찾지 못했습니다.")
         return
     st.switch_page(target)
+
+
+class _AlbumReferenceWrapper:
+    """네이버 앨범 사진들을 file-like 객체처럼 사용할 수 있게 해주는 래퍼"""
+    
+    def __init__(self, photos: list[AlbumPhoto]):
+        self.photos = photos
+    
+    def getvalue(self) -> bytes:
+        """첫 번째 사진을 다운로드하여 반환"""
+        if not self.photos:
+            raise ValueError("선택된 사진이 없습니다.")
+        
+        import urllib.request
+        
+        for photo in self.photos:
+            try:
+                request = urllib.request.Request(
+                    photo.image_url,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                        "Referer": "https://m.sports.naver.com/",
+                    }
+                )
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    return response.read()
+            except Exception as error:
+                logger.warning(f"사진 다운로드 실패: {photo.photo_id}", exc_info=error)
+                continue
+        
+        raise RuntimeError("선택된 사진을 다운로드하지 못했습니다.")
