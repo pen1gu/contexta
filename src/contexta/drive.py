@@ -17,6 +17,7 @@ _FOLDER_MIME = "application/vnd.google-apps.folder"
 _SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
 _TREE_FIELDS = (
     "nextPageToken, files(id, name, mimeType, md5Checksum, thumbnailLink, webViewLink, "
+    "description, appProperties, imageMediaMetadata(time), "
     "shortcutDetails(targetId, targetMimeType))"
 )
 _RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
@@ -151,7 +152,10 @@ def _get_file(service, file_id: str) -> dict | None:
             service.files()
             .get(
                 fileId=file_id,
-                fields="id, name, mimeType, md5Checksum, thumbnailLink, webViewLink, trashed",
+                fields=(
+                    "id, name, mimeType, md5Checksum, thumbnailLink, webViewLink, trashed, "
+                    "description, appProperties, imageMediaMetadata(time)"
+                ),
             )
             .execute()
         )

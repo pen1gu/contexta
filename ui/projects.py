@@ -38,6 +38,14 @@ class RosterPerson:
 
 
 @dataclass(frozen=True)
+class AutoPhoto:
+    file_id: str
+    name: str
+    thumbnail_url: str
+    situations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Project:
     project_id: str
     name: str
@@ -52,6 +60,8 @@ class Project:
     event_date: str = ""
     source_folder_id: str = ""
     naver_game_url: str = ""
+    auto_photos: tuple[AutoPhoto, ...] = ()
+    auto_summary: str = ""
 
 
 def load_projects(*, path: Path = PROJECTS_PATH) -> tuple[Project, ...]:
@@ -316,6 +326,21 @@ def disconnect_naver_game(project_id: str, *, path: Path = PROJECTS_PATH) -> Pro
     return update_event_info(project_id, naver_game_url="", path=path)
 
 
+def save_auto_classification(
+    project_id: str,
+    photos: tuple[AutoPhoto, ...] | list[AutoPhoto],
+    summary: str,
+    *,
+    path: Path = PROJECTS_PATH,
+) -> Project:
+    """자동 분류 결과를 통째로 바꿔 저장한다. 다시 분류하면 이전 결과는 사라진다."""
+    return _update_project(
+        project_id,
+        path,
+        lambda project: replace(project, auto_photos=tuple(photos), auto_summary=summary),
+    )
+
+
 def touch_project(project_id: str, *, path: Path = PROJECTS_PATH) -> Project:
     """프로젝트를 연 시각을 마지막 작업 시각으로 남긴다."""
     return _update_project(project_id, path, lambda project: project)
@@ -377,6 +402,16 @@ def _document(projects: tuple[Project, ...]) -> dict[str, list[dict[str, object]
                 "event_date": project.event_date,
                 "source_folder_id": project.source_folder_id,
                 "naver_game_url": project.naver_game_url,
+                "auto_photos": [
+                    {
+                        "file_id": photo.file_id,
+                        "name": photo.name,
+                        "thumbnail_url": photo.thumbnail_url,
+                        "situations": list(photo.situations),
+                    }
+                    for photo in project.auto_photos
+                ],
+                "auto_summary": project.auto_summary,
             }
             for project in projects
         ]
@@ -428,7 +463,30 @@ def _project_from_item(item: object, path: Path) -> Project:
         event_date=_optional_text(item, "event_date", path),
         source_folder_id=_optional_text(item, "source_folder_id", path),
         naver_game_url=_optional_text(item, "naver_game_url", path),
+        auto_photos=_auto_photos(item, path),
+        auto_summary=_optional_text(item, "auto_summary", path),
     )
+
+
+def _auto_photos(item: dict, path: Path) -> tuple[AutoPhoto, ...]:
+    value = item.get("auto_photos")
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise _format_error(path)
+    photos: list[AutoPhoto] = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            raise _format_error(path)
+        photos.append(
+            AutoPhoto(
+                file_id=_text(entry, "file_id", path),
+                name=_text(entry, "name", path),
+                thumbnail_url=_optional_text(entry, "thumbnail_url", path),
+                situations=_strings(entry.get("situations"), path),
+            )
+        )
+    return tuple(photos)
 
 
 def _timeline(item: dict, path: Path) -> tuple[TimelineEvent, ...]:

@@ -40,6 +40,7 @@ class GameSummary:
     game_date: str
     home_names: tuple[str, ...]
     away_names: tuple[str, ...]
+    kickoff: str = ""
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,7 @@ def load_game_summary(
     away = _names(game, "awayTeamShortName", "awayTeamName")
     if not section or not game_date or not home or not away:
         raise RuntimeError("네이버 경기 정보에서 경기일이나 팀 이름을 찾지 못했습니다.")
-    return GameSummary(section, game_date, home, away)
+    return GameSummary(section, game_date, home, away, _text(game.get("gameDateTime")))
 
 
 def album_title_matches(title: str, game: GameSummary) -> bool:

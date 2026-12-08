@@ -84,6 +84,19 @@ def _render_popover_body(connection: DriveConnection, email: str | None) -> None
             _disconnect()
 
 
+def saved_drive_session():
+    """저장된 로그인으로 (service, credentials)를 돌려준다. 브라우저 로그인은 열지 않는다."""
+    credentials = st.session_state.get("drive_credentials")
+    service = st.session_state.get("drive_service")
+    if credentials is not None and service is not None and credentials.valid:
+        return service, credentials
+    credentials = load_saved_credentials()
+    service = build_drive_service(credentials)
+    st.session_state.drive_credentials = credentials
+    st.session_state.drive_service = service
+    return service, credentials
+
+
 def _connect(reset: bool) -> None:
     if reset:
         _clear_saved_login()
