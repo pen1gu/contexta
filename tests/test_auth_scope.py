@@ -10,12 +10,6 @@ class MockCredentials:
         self.scopes = scopes
 
 
-def test_check_scopes_drive_file_권한_있으면_통과():
-    """drive.file 권한이 있으면 통과한다."""
-    creds = MockCredentials(["https://www.googleapis.com/auth/drive.file"])
-    _check_scopes(creds)  # 예외가 발생하지 않아야 함
-
-
 def test_check_scopes_drive_전체_권한_있으면_통과():
     """drive 전체 권한이 있으면 통과한다."""
     creds = MockCredentials(["https://www.googleapis.com/auth/drive"])
@@ -25,6 +19,14 @@ def test_check_scopes_drive_전체_권한_있으면_통과():
 def test_check_scopes_readonly만_있으면_오류():
     """drive.readonly만 있으면 InsufficientScopeError를 발생시킨다."""
     creds = MockCredentials(["https://www.googleapis.com/auth/drive.readonly"])
+    
+    with pytest.raises(InsufficientScopeError, match="권한이 부족합니다"):
+        _check_scopes(creds)
+
+
+def test_check_scopes_drive_file만_있으면_오류():
+    """drive.file만 있으면 InsufficientScopeError를 발생시킨다."""
+    creds = MockCredentials(["https://www.googleapis.com/auth/drive.file"])
     
     with pytest.raises(InsufficientScopeError, match="권한이 부족합니다"):
         _check_scopes(creds)

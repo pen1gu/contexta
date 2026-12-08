@@ -19,7 +19,7 @@ from contexta.auth import (
     refresh_access_token,
     CREDENTIALS_PATH,
 )
-from contexta.drive import find_or_create_folder, copy_files_to_folder
+from contexta.drive import find_or_create_folder, create_shortcuts_to_folder
 from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
 from contexta.scan import MatchThumbnail, ScanResult, scan_folder
 
@@ -496,9 +496,9 @@ def _save_to_person_folder(project: Project, label: str, result: ScanResult, sou
             st.warning("복사할 파일을 찾지 못했습니다.")
             return
         
-        progress.progress(0.6, text=f"{len(file_ids_to_copy)}개 파일 복사 중...")
+        progress.progress(0.6, text=f"{len(file_ids_to_copy)}개 바로가기 생성 중...")
         
-        copied_count, skipped_count = copy_files_to_folder(service, file_ids_to_copy, person_folder_id)
+        created_count, skipped_count = create_shortcuts_to_folder(service, file_ids_to_copy, person_folder_id)
         
         progress.progress(1.0, text="완료!")
         progress.empty()
@@ -507,7 +507,7 @@ def _save_to_person_folder(project: Project, label: str, result: ScanResult, sou
         folder_url = f"https://drive.google.com/drive/folders/{person_folder_id}"
         
         st.success(
-            f"✅ 저장 완료: {copied_count}개 파일 복사됨"
+            f"✅ 저장 완료: {created_count}개 바로가기 생성됨"
             + (f", {skipped_count}개 이미 존재" if skipped_count > 0 else "")
         )
         st.markdown(

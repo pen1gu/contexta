@@ -12,7 +12,7 @@ from google_auth_httplib2 import AuthorizedHttp
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+SCOPES = ["https://www.googleapis.com/auth/drive"]
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CREDENTIALS_PATH = PROJECT_ROOT / "credentials.json"
 TOKEN_PATH = PROJECT_ROOT / "token.json"
@@ -25,7 +25,7 @@ class InsufficientScopeError(Exception):
     def __init__(self) -> None:
         super().__init__(
             "Google Drive 권한이 부족합니다. "
-            "앱을 다시 시작하여 Google 로그인을 새로 진행해 주세요."
+            "token.json 파일을 삭제한 후 앱을 다시 시작하여 Google 로그인을 새로 진행해 주세요."
         )
 
 
@@ -72,10 +72,9 @@ def _check_scopes(credentials: Credentials) -> None:
     if not credentials.scopes:
         return
     
-    has_file_scope = "https://www.googleapis.com/auth/drive.file" in credentials.scopes
     has_full_scope = "https://www.googleapis.com/auth/drive" in credentials.scopes
     
-    if not (has_file_scope or has_full_scope):
+    if not has_full_scope:
         raise InsufficientScopeError()
 
 

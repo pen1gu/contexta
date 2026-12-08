@@ -1,8 +1,8 @@
-"""Drive 폴더 생성 및 파일 복사 테스트"""
+"""Drive 폴더 생성 및 바로가기 생성 테스트"""
 
 import pytest
 
-from contexta.drive import find_or_create_folder, copy_files_to_folder
+from contexta.drive import find_or_create_folder, create_shortcuts_to_folder
 
 
 def test_find_or_create_folder_존재하면_ID_반환():
@@ -75,12 +75,12 @@ def test_find_or_create_folder_빈_이름은_오류():
         find_or_create_folder(MockService(), "parent-id", "   ")
 
 
-def test_copy_files_to_folder_파일_복사():
-    """파일들을 대상 폴더로 복사한다."""
+def test_create_shortcuts_to_folder_바로가기_생성():
+    """파일들에 대한 바로가기를 대상 폴더에 생성한다."""
     
     class MockService:
         def __init__(self):
-            self.copy_calls = []
+            self.create_calls = []
         
         def files(self):
             return self
@@ -93,8 +93,8 @@ def test_copy_files_to_folder_파일_복사():
             # 원본 파일 정보
             return self
         
-        def copy(self, fileId, body):
-            self.copy_calls.append((fileId, body))
+        def create(self, body, fields):
+            self.create_calls.append(body)
             return self
         
         def execute(self):
@@ -104,28 +104,30 @@ def test_copy_files_to_folder_파일_복사():
             # get 호출인 경우
             if hasattr(self, "_get_response"):
                 return self._get_response
-            # copy 호출인 경우
-            return {"id": "copied-file-id"}
+            # create 호출인 경우
+            return {"id": "shortcut-id"}
     
     service = MockService()
     service._list_response = {"files": []}
-    service._get_response = {"name": "test.jpg"}
+    service._get_response = {"name": "test.jpg", "mimeType": "image/jpeg"}
     
-    copied, skipped = copy_files_to_folder(service, ["file-1", "file-2"], "target-folder-id")
+    created, skipped = create_shortcuts_to_folder(service, ["file-1", "file-2"], "target-folder-id")
     
-    assert copied == 2
+    assert created == 2
     assert skipped == 0
-    assert len(service.copy_calls) == 2
-    assert service.copy_calls[0][0] == "file-1"
-    assert service.copy_calls[0][1]["parents"] == ["target-folder-id"]
+    assert len(service.create_calls) == 2
+    assert service.create_calls[0]["name"] == "test.jpg"
+    assert service.create_calls[0]["mimeType"] == "application/vnd.google-apps.shortcut"
+    assert service.create_calls[0]["shortcutDetails"]["targetId"] == "file-1"
+    assert service.create_calls[0]["parents"] == ["target-folder-id"]
 
 
-def test_copy_files_to_folder_중복_파일_건너뛰기():
+def test_create_shortcuts_to_folder_중복_파일_건너뛰기():
     """대상 폴더에 같은 이름의 파일이 있으면 건너뛴다."""
     
     class MockService:
         def __init__(self):
-            self.copy_calls = []
+            self.create_calls = []
             self.get_count = 0
         
         def files(self):
@@ -138,8 +140,8 @@ def test_copy_files_to_folder_중복_파일_건너뛰기():
             self.get_count += 1
             return self
         
-        def copy(self, fileId, body):
-            self.copy_calls.append((fileId, body))
+        def create(self, body, fields):
+            self.create_calls.append(body)
             return self
         
         def execute(self):
@@ -147,23 +149,23 @@ def test_copy_files_to_folder_중복_파일_건너뛰기():
             if self.get_count == 0:
                 return {"files": [{"name": "photo1.jpg"}]}
             # get 호출
-            return {"name": "photo1.jpg"}
+            return {"name": "photo1.jpg", "mimeType": "image/jpeg"}
     
     service = MockService()
     
-    copied, skipped = copy_files_to_folder(service, ["file-1"], "target-folder-id")
+    created, skipped = create_shortcuts_to_folder(service, ["file-1"], "target-folder-id")
     
-    assert copied == 0
+    assert created == 0
     assert skipped == 1
-    assert len(service.copy_calls) == 0
+    assert len(service.create_calls) == 0
 
 
-def test_copy_files_to_folder_일부_실패해도_계속():
-    """개별 파일 복사가 실패해도 나머지는 계속 진행한다."""
+def test_create_shortcuts_to_folder_일부_실패해도_계속():
+    """개별 바로가기 생성이 실패해도 나머지는 계속 진행한다."""
     
     class MockService:
         def __init__(self):
-            self.copy_calls = []
+            self.create_calls = []
             self.get_count = 0
         
         def files(self):
@@ -178,8 +180,8 @@ def test_copy_files_to_folder_일부_실패해도_계속():
                 raise Exception("Permission denied")
             return self
         
-        def copy(self, fileId, body):
-            self.copy_calls.append((fileId, body))
+        def create(self, body, fields):
+            self.create_calls.append(body)
             return self
         
         def execute(self):
@@ -187,15 +189,14 @@ def test_copy_files_to_folder_일부_실패해도_계속():
                 return {"files": []}
             if self.get_count == 1:
                 raise Exception("Permission denied")
-            return {"name": f"file{self.get_count}.jpg"}
+            return {"name": f"file{self.get_count}.jpg", "mimeType": "image/jpeg"}
     
     service = MockService()
     
-    copied, skipped = copy_files_to_folder(
+    created, skipped = create_shortcuts_to_folder(
         service, ["fail-file", "ok-file"], "target-folder-id"
     )
     
-    # 실패한 파일은 건너뛰고 성공한 파일만 복사됨
-    assert copied == 1
-    assert len(service.copy_calls) == 1
-    assert service.copy_calls[0][0] == "ok-file"
+    # 실패한 파일은 건너뛰고 성공한 파일만 생성됨
+    assert created == 1
+    assert len(service.create_calls) == 1

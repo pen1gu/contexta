@@ -209,25 +209,27 @@ def find_or_create_folder(service, parent_folder_id: str, folder_name: str) -> s
     return folder["id"]
 
 
-def copy_files_to_folder(
+def create_shortcuts_to_folder(
     service, file_ids: list[str], target_folder_id: str, existing_names: set[str] | None = None
 ) -> tuple[int, int]:
-    """파일들을 대상 폴더로 복사한다. (새로 복사된 개수, 이미 존재하여 건너뛴 개수) 반환
+    """파일들에 대한 바로가기를 대상 폴더에 생성한다. (새로 생성된 개수, 이미 존재하여 건너뛴 개수) 반환
     
-    바로가기(shortcut)가 아닌 실제 파일 복사를 사용합니다.
-    바로가기는 원본 파일에 대한 접근 권한이 필요하지만,
-    복사본은 대상 폴더에서 독립적으로 관리할 수 있습니다.
+    바로가기(shortcut)를 사용합니다:
+    - 장점: 용량을 거의 사용하지 않음 (~1KB), 빠른 생성, 원본 파일 최신 상태 유지
+    - 단점: 원본 파일이 삭제되면 바로가기도 작동하지 않음
+    
+    사진기자의 경우 빠른 정리와 공유가 중요하므로 바로가기가 더 적합합니다.
     """
     if existing_names is None:
         existing_names = _get_folder_file_names(service, target_folder_id)
     
-    copied_count = 0
+    created_count = 0
     skipped_count = 0
     
     for file_id in file_ids:
         try:
             # 원본 파일 정보 가져오기
-            original = service.files().get(fileId=file_id, fields="name").execute()
+            original = service.files().get(fileId=file_id, fields="name,mimeType").execute()
             file_name = original.get("name", "")
             
             # 같은 이름의 파일이 이미 있으면 건너뛰기
@@ -235,19 +237,23 @@ def copy_files_to_folder(
                 skipped_count += 1
                 continue
             
-            # 파일 복사
-            copy_metadata = {
+            # 바로가기 생성
+            shortcut_metadata = {
                 "name": file_name,
+                "mimeType": "application/vnd.google-apps.shortcut",
+                "shortcutDetails": {
+                    "targetId": file_id,
+                },
                 "parents": [target_folder_id],
             }
-            service.files().copy(fileId=file_id, body=copy_metadata).execute()
+            service.files().create(body=shortcut_metadata, fields="id").execute()
             existing_names.add(file_name)
-            copied_count += 1
+            created_count += 1
         except Exception:
-            # 개별 파일 복사 실패는 건너뛰고 계속 진행
+            # 개별 바로가기 생성 실패는 건너뛰고 계속 진행
             continue
     
-    return copied_count, skipped_count
+    return created_count, skipped_count
 
 
 def _get_folder_file_names(service, folder_id: str) -> set[str]:
