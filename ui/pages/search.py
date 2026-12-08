@@ -181,18 +181,31 @@ def _render_album_photo_selector(album: Album, player_name: str, project: Projec
             st.image(uploaded, width=120)
         return uploaded
     
-    st.caption(f"'{player_name}' 이름이 캡션에 포함된 사진 {len(matched_photos)}장")
+    st.success(f"✓ '{player_name}' 이름이 캡션에 포함된 사진 {len(matched_photos)}장 발견")
     
     selected_photo_ids = st.session_state.get(_SELECTED_PHOTOS_KEY, [])
     if not selected_photo_ids:
         selected_photo_ids = [photo.photo_id for photo in matched_photos]
         st.session_state[_SELECTED_PHOTOS_KEY] = selected_photo_ids
     
-    with st.expander(f"기준 사진 선택 ({len(selected_photo_ids)}/{len(matched_photos)}장)", expanded=False):
+    with st.expander(f"기준 사진 선택 ({len(selected_photo_ids)}/{len(matched_photos)}장 선택됨)", expanded=True):
+        st.caption("선택된 사진들을 순서대로 시도하여 얼굴이 검출되는 첫 번째 사진을 기준으로 사용합니다.")
+        
+        col1, col2 = st.columns([1, 1])
+        with col1:
+            if st.button("전체 선택", key=f"select_all_{project.project_id}", type="secondary"):
+                st.session_state[_SELECTED_PHOTOS_KEY] = [photo.photo_id for photo in matched_photos]
+                st.rerun()
+        with col2:
+            if st.button("전체 해제", key=f"deselect_all_{project.project_id}", type="secondary"):
+                st.session_state[_SELECTED_PHOTOS_KEY] = []
+                st.rerun()
+        
         for photo in matched_photos:
             is_selected = photo.photo_id in selected_photo_ids
+            title = photo.title if len(photo.title) <= 80 else f"{photo.title[:77]}..."
             if st.checkbox(
-                f"{photo.title[:60]}...",
+                title,
                 value=is_selected,
                 key=f"photo_select_{photo.photo_id}",
             ):
@@ -205,7 +218,6 @@ def _render_album_photo_selector(album: Album, player_name: str, project: Projec
     st.session_state[_SELECTED_PHOTOS_KEY] = selected_photo_ids
     
     if selected_photo_ids:
-        st.caption(f"선택된 사진 {len(selected_photo_ids)}장을 기준으로 검색합니다.")
         return _create_album_reference_object(matched_photos, selected_photo_ids)
     else:
         st.warning("기준 사진을 하나 이상 선택하세요.")
@@ -438,19 +450,27 @@ def _go_home() -> None:
 
 
 class _AlbumReferenceWrapper:
-    """네이버 앨범 사진들을 file-like 객체처럼 사용할 수 있게 해주는 래퍼"""
+    """네이버 앨범 사진들을 file-like 객체처럼 사용할 수 있게 해주는 래퍼
+    
+    여러 사진 중 얼굴이 검출되는 첫 번째 사진을 사용합니다.
+    """
     
     def __init__(self, photos: list[AlbumPhoto]):
         self.photos = photos
     
     def getvalue(self) -> bytes:
-        """첫 번째 사진을 다운로드하여 반환"""
+        """사진들을 순서대로 다운로드하여 첫 번째 유효한 사진을 반환
+        
+        얼굴이 검출되지 않는 사진은 건너뛰고 다음 사진을 시도합니다.
+        """
         if not self.photos:
             raise ValueError("선택된 사진이 없습니다.")
         
         import urllib.request
         
+        tried_count = 0
         for photo in self.photos:
+            tried_count += 1
             try:
                 request = urllib.request.Request(
                     photo.image_url,
@@ -460,9 +480,22 @@ class _AlbumReferenceWrapper:
                     }
                 )
                 with urllib.request.urlopen(request, timeout=20) as response:
-                    return response.read()
+                    image_bytes = response.read()
+                
+                # 얼굴 검출 테스트
+                try:
+                    from contexta.face import extract_embeddings
+                    embeddings = extract_embeddings(image_bytes)
+                    if embeddings:
+                        logger.info(f"앨범 사진 {tried_count}/{len(self.photos)}에서 얼굴 {len(embeddings)}개 검출")
+                        return image_bytes
+                    else:
+                        logger.info(f"앨범 사진 {tried_count}/{len(self.photos)}: 얼굴 미검출, 다음 사진 시도")
+                except Exception as face_error:
+                    logger.warning(f"앨범 사진 {tried_count}/{len(self.photos)}: 얼굴 검출 실패", exc_info=face_error)
+                
             except Exception as error:
                 logger.warning(f"사진 다운로드 실패: {photo.photo_id}", exc_info=error)
                 continue
         
-        raise RuntimeError("선택된 사진을 다운로드하지 못했습니다.")
+        raise NoFaceError()
