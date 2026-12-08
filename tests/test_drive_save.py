@@ -81,49 +81,57 @@ def test_create_shortcuts_to_folder_바로가기_생성():
     class MockService:
         def __init__(self):
             self.create_calls = []
-        
+            self._last = None
+            self._file_id = None
+            # 대상 폴더에 이미 있는 바로가기 목록
+            self.list_response = {"files": []}
+            # 원본 파일 정보 (파일 ID별)
+            self.get_responses = {
+                "file-1": {"name": "goal.jpg", "mimeType": "image/jpeg"},
+                "file-2": {"name": "celebration.jpg", "mimeType": "image/jpeg"},
+            }
+
         def files(self):
             return self
         
         def list(self, q, pageSize, fields, pageToken=None):
-            # 대상 폴더에 이미 있는 파일 목록
+            self._last = "list"
             return self
         
         def get(self, fileId, fields):
-            # 원본 파일 정보
+            self._last = "get"
+            self._file_id = fileId
             return self
         
         def create(self, body, fields):
+            self._last = "create"
             self.create_calls.append(body)
             return self
         
         def execute(self):
-            # list 호출인 경우
-            if hasattr(self, "_list_response"):
-                return self._list_response
-            # get 호출인 경우
-            if hasattr(self, "_get_response"):
-                return self._get_response
-            # create 호출인 경우
+            if self._last == "list":
+                return self.list_response
+            if self._last == "get":
+                return self.get_responses[self._file_id]
             return {"id": "shortcut-id"}
     
     service = MockService()
-    service._list_response = {"files": []}
-    service._get_response = {"name": "test.jpg", "mimeType": "image/jpeg"}
     
     created, skipped = create_shortcuts_to_folder(service, ["file-1", "file-2"], "target-folder-id")
     
     assert created == 2
     assert skipped == 0
     assert len(service.create_calls) == 2
-    assert service.create_calls[0]["name"] == "test.jpg"
+    assert service.create_calls[0]["name"] == "goal.jpg"
+    assert service.create_calls[1]["name"] == "celebration.jpg"
+    assert service.create_calls[1]["shortcutDetails"]["targetId"] == "file-2"
     assert service.create_calls[0]["mimeType"] == "application/vnd.google-apps.shortcut"
     assert service.create_calls[0]["shortcutDetails"]["targetId"] == "file-1"
     assert service.create_calls[0]["parents"] == ["target-folder-id"]
 
 
 def test_create_shortcuts_to_folder_중복_파일_건너뛰기():
-    """대상 폴더에 같은 이름의 파일이 있으면 건너뛴다."""
+    """대상 폴더에 같은 원본을 가리키는 바로가기가 있으면 건너뛴다."""
     
     class MockService:
         def __init__(self):
@@ -147,7 +155,7 @@ def test_create_shortcuts_to_folder_중복_파일_건너뛰기():
         def execute(self):
             # list 호출
             if self.get_count == 0:
-                return {"files": [{"name": "photo1.jpg"}]}
+                return {"files": [{"shortcutDetails": {"targetId": "file-1"}}]}
             # get 호출
             return {"name": "photo1.jpg", "mimeType": "image/jpeg"}
     

@@ -210,7 +210,7 @@ def find_or_create_folder(service, parent_folder_id: str, folder_name: str) -> s
 
 
 def create_shortcuts_to_folder(
-    service, file_ids: list[str], target_folder_id: str, existing_names: set[str] | None = None
+    service, file_ids: list[str], target_folder_id: str, existing_target_ids: set[str] | None = None
 ) -> tuple[int, int]:
     """파일들에 대한 바로가기를 대상 폴더에 생성한다. (새로 생성된 개수, 이미 존재하여 건너뛴 개수) 반환
     
@@ -220,8 +220,8 @@ def create_shortcuts_to_folder(
     
     사진기자의 경우 빠른 정리와 공유가 중요하므로 바로가기가 더 적합합니다.
     """
-    if existing_names is None:
-        existing_names = _get_folder_file_names(service, target_folder_id)
+    if existing_target_ids is None:
+        existing_target_ids = _get_folder_shortcut_targets(service, target_folder_id)
     
     created_count = 0
     skipped_count = 0
@@ -232,8 +232,8 @@ def create_shortcuts_to_folder(
             original = service.files().get(fileId=file_id, fields="name,mimeType").execute()
             file_name = original.get("name", "")
             
-            # 같은 이름의 파일이 이미 있으면 건너뛰기
-            if file_name in existing_names:
+            # 같은 원본을 가리키는 바로가기가 이미 있으면 건너뛰기
+            if file_id in existing_target_ids:
                 skipped_count += 1
                 continue
             
@@ -247,13 +247,45 @@ def create_shortcuts_to_folder(
                 "parents": [target_folder_id],
             }
             service.files().create(body=shortcut_metadata, fields="id").execute()
-            existing_names.add(file_name)
+            existing_target_ids.add(file_id)
             created_count += 1
         except Exception:
             # 개별 바로가기 생성 실패는 건너뛰고 계속 진행
             continue
     
     return created_count, skipped_count
+
+
+def _get_folder_shortcut_targets(service, folder_id: str) -> set[str]:
+    """폴더 안에 있는 바로가기들이 가리키는 원본 파일 ID 목록을 가져온다."""
+    query = (
+        f"'{folder_id}' in parents "
+        "and mimeType = 'application/vnd.google-apps.shortcut' "
+        "and trashed = false"
+    )
+    targets: set[str] = set()
+    page_token = None
+    
+    while True:
+        response = (
+            service.files()
+            .list(
+                q=query,
+                pageSize=PAGE_SIZE,
+                fields="nextPageToken, files(shortcutDetails(targetId))",
+                pageToken=page_token,
+            )
+            .execute()
+        )
+        for file_item in response.get("files", []):
+            target_id = (file_item.get("shortcutDetails") or {}).get("targetId")
+            if target_id:
+                targets.add(target_id)
+        page_token = response.get("nextPageToken")
+        if not page_token:
+            break
+    
+    return targets
 
 
 def _get_folder_file_names(service, folder_id: str) -> set[str]:

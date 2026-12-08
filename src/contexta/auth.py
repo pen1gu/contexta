@@ -69,10 +69,14 @@ def load_credentials() -> Credentials:
 
 def _check_scopes(credentials: Credentials) -> None:
     """토큰이 필요한 권한을 갖고 있는지 확인한다."""
-    if not credentials.scopes:
+    # None이면 권한 정보가 없어 확인할 수 없으므로 넘어간다.
+    # 빈 리스트는 부여된 권한이 없다는 뜻이므로 아래에서 오류가 난다.
+    # 갱신 응답에 실제 부여된 권한이 있으면 그것을 우선 본다.
+    scopes = getattr(credentials, "granted_scopes", None) or credentials.scopes
+    if scopes is None:
         return
     
-    has_full_scope = "https://www.googleapis.com/auth/drive" in credentials.scopes
+    has_full_scope = "https://www.googleapis.com/auth/drive" in scopes
     
     if not has_full_scope:
         raise InsufficientScopeError()
@@ -106,7 +110,9 @@ def _read_token() -> Credentials | None:
     if not TOKEN_PATH.is_file():
         return None
     try:
-        return Credentials.from_authorized_user_file(str(TOKEN_PATH), SCOPES)
+        # SCOPES를 넘기면 토큰에 저장된 실제 권한을 덮어써서 예전 읽기 전용 토큰도
+        # 전체 권한처럼 보인다. 그래서 파일에 적힌 권한을 그대로 읽는다.
+        return Credentials.from_authorized_user_file(str(TOKEN_PATH))
     except ValueError:
         return None
 
