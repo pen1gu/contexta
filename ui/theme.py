@@ -207,6 +207,33 @@ button[kind="tertiary"]:hover:not(:disabled) {
     flex: 0 0 auto;
 }
 
+/* 오른쪽 위 구글 드라이브 연결 */
+.st-key-drive_connection {
+    position: fixed !important;
+    top: 0.55rem;
+    right: 6.5rem;
+    z-index: 1000000;
+    width: auto !important;
+}
+
+.st-key-drive_connection [data-testid="stPopover"] button,
+.st-key-drive_connection button[data-testid="stPopoverButton"] {
+    background: var(--ctx-bg);
+    border: 1px solid var(--ctx-border-strong);
+    color: var(--ctx-text);
+    border-radius: 999px;
+    padding: 0.2rem 0.8rem;
+    min-height: 2rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .st-key-drive_connection {
+        right: 3.25rem;
+    }
+}
+
 /* 홈 헤더 */
 .st-key-home_header {
     align-items: center !important;

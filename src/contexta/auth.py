@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 import httplib2
@@ -25,8 +27,33 @@ class InsufficientScopeError(Exception):
     def __init__(self) -> None:
         super().__init__(
             "Google Drive 권한이 부족합니다. "
-            "token.json 파일을 삭제한 후 앱을 다시 시작하여 Google 로그인을 새로 진행해 주세요."
+            "화면 오른쪽 위의 '구글 드라이브 연결'에서 '연결 해제 / 다른 계정'을 누른 뒤 "
+            "다시 연결해 주세요."
         )
+
+
+class DriveLoginRequiredError(Exception):
+    """저장된 로그인이 없어 브라우저 로그인 없이는 드라이브를 쓸 수 없을 때."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "구글 드라이브가 연결되어 있지 않습니다. "
+            "화면 오른쪽 위의 '구글 드라이브 연결' 버튼으로 먼저 연결해 주세요."
+        )
+
+
+class DriveConnectionStatus(str, Enum):
+    NOT_CONNECTED = "not_connected"
+    CONNECTED = "connected"
+    RECONNECT_NEEDED = "reconnect_needed"
+
+
+@dataclass(frozen=True)
+class DriveConnection:
+    status: DriveConnectionStatus
+    credentials_file_exists: bool
+    token_exists: bool
+    email: str | None = None
 
 
 class CredentialsMissingError(FileNotFoundError):
@@ -65,6 +92,72 @@ def load_credentials() -> Credentials:
     credentials = flow.run_local_server(port=0, prompt="consent")
     _write_token(credentials)
     return credentials
+
+
+def load_saved_credentials() -> Credentials:
+    """저장된 token.json만 쓴다. 없거나 갱신할 수 없으면 브라우저를 열지 않고 오류를 낸다."""
+    ensure_credentials_file()
+    credentials = _read_token()
+    if credentials is None:
+        raise DriveLoginRequiredError()
+    if credentials.valid:
+        _check_scopes(credentials)
+        return credentials
+    if credentials.expired and credentials.refresh_token:
+        try:
+            credentials.refresh(Request())
+        except RefreshError as error:
+            raise DriveLoginRequiredError() from error
+        _check_scopes(credentials)
+        _write_token(credentials)
+        return credentials
+    raise DriveLoginRequiredError()
+
+
+def inspect_drive_connection() -> DriveConnection:
+    """저장된 파일만 보고 연결 상태를 판단한다. 네트워크 요청이나 브라우저 로그인은 하지 않는다."""
+    credentials_file_exists = CREDENTIALS_PATH.is_file()
+    token_exists = TOKEN_PATH.is_file()
+    credentials = _read_token()
+    if credentials is None:
+        status = DriveConnectionStatus.NOT_CONNECTED
+    else:
+        try:
+            _check_scopes(credentials)
+        except InsufficientScopeError:
+            status = DriveConnectionStatus.RECONNECT_NEEDED
+        else:
+            usable = credentials.valid or bool(credentials.refresh_token)
+            status = (
+                DriveConnectionStatus.CONNECTED if usable else DriveConnectionStatus.NOT_CONNECTED
+            )
+    email = None
+    if credentials is not None and status is DriveConnectionStatus.CONNECTED:
+        email = getattr(credentials, "account", None) or None
+    return DriveConnection(
+        status=status,
+        credentials_file_exists=credentials_file_exists,
+        token_exists=token_exists,
+        email=email,
+    )
+
+
+def disconnect_drive() -> None:
+    """저장된 로그인(token.json)을 지운다."""
+    TOKEN_PATH.unlink(missing_ok=True)
+
+
+def fetch_drive_account_email(service) -> str | None:
+    """Drive about.get으로 로그인한 계정 이메일을 가져온다. 실패하면 None."""
+    try:
+        about = service.about().get(fields="user(emailAddress)").execute()
+    except Exception:
+        return None
+    user = about.get("user") if isinstance(about, dict) else None
+    if not isinstance(user, dict):
+        return None
+    email = user.get("emailAddress")
+    return email if isinstance(email, str) and email else None
 
 
 def _check_scopes(credentials: Credentials) -> None:
@@ -113,7 +206,7 @@ def _read_token() -> Credentials | None:
         # SCOPES를 넘기면 토큰에 저장된 실제 권한을 덮어써서 예전 읽기 전용 토큰도
         # 전체 권한처럼 보인다. 그래서 파일에 적힌 권한을 그대로 읽는다.
         return Credentials.from_authorized_user_file(str(TOKEN_PATH))
-    except ValueError:
+    except (ValueError, OSError):
         return None
 
 

@@ -11,6 +11,7 @@ import streamlit as st
 from ui.pages.classify import render as render_classify
 from ui.pages.home import bind_targets, render as render_home
 from ui.pages.search import render as render_search
+from ui.drive_connection import render_drive_connection
 from ui.routing import bind_home_page
 from ui.theme import inject_theme
 
@@ -59,9 +60,12 @@ if isinstance(active_project_id, str):
 else:
     bind_targets({})
     if st.query_params.get("page") in ("classify", "search"):
+        render_drive_connection()
         st.query_params.clear()
         st.info("먼저 프로젝트를 선택해 주세요.")
         st.switch_page(home_page)
+
+render_drive_connection()
 
 navigation = st.navigation(pages, position="top")
 navigation.run()

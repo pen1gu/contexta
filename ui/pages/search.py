@@ -12,12 +12,15 @@ from google.auth.exceptions import RefreshError
 
 from contexta.auth import (
     CredentialsMissingError,
+    DriveConnectionStatus,
+    DriveLoginRequiredError,
     InsufficientScopeError,
     build_drive_service,
     ensure_credentials_file,
-    load_credentials,
+    inspect_drive_connection,
+    load_saved_credentials,
     refresh_access_token,
-    CREDENTIALS_PATH,
+    _check_scopes,
 )
 from contexta.drive import find_or_create_folder, create_shortcuts_to_folder
 from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
@@ -294,6 +297,8 @@ def _run_search(
         result = _search(image_bytes, folder_id, progress, on_match)
     except CredentialsMissingError as error:
         _fail(head, progress, str(error))
+    except (DriveLoginRequiredError, InsufficientScopeError) as error:
+        _fail(head, progress, str(error))
     except NoFaceError as error:
         _fail(head, progress, str(error))
     except ImageDecodeError:
@@ -366,9 +371,11 @@ def _search(image_bytes: bytes, folder_id_value: str, progress, on_match) -> Sca
 
 
 def _drive_client():
+    """저장된 로그인만 사용한다. 브라우저 로그인은 오른쪽 위 연결 버튼에서만 시작한다."""
     credentials = st.session_state.get("drive_credentials")
     service = st.session_state.get("drive_service")
     if credentials is not None and service is not None and credentials.valid:
+        _check_scopes(credentials)
         return service, credentials
     if (
         credentials is not None
@@ -381,8 +388,9 @@ def _drive_client():
         except RefreshError:
             logger.info("저장된 로그인이 취소되어 다시 인증합니다.")
         else:
+            _check_scopes(credentials)
             return service, credentials
-    credentials = load_credentials()
+    credentials = load_saved_credentials()
     service = build_drive_service(credentials)
     st.session_state.drive_credentials = credentials
     st.session_state.drive_service = service
@@ -434,15 +442,23 @@ def _current_project() -> Project | None:
 
 
 def _render_google_status() -> None:
-    """Google credentials 상태를 표시한다."""
-    if CREDENTIALS_PATH.is_file():
-        st.success("✓ Google Drive 연결됨")
-    else:
+    """구글 드라이브 연결 상태를 표시한다. 연결은 오른쪽 위 버튼에서 한다."""
+    connection = inspect_drive_connection()
+    if not connection.credentials_file_exists:
         st.warning(
-            "⚠ Google Drive 미연결: credentials.json이 프로젝트 루트에 없습니다. "
+            "⚠ credentials.json이 프로젝트 루트에 없습니다. "
             "Google Cloud에서 Drive API를 활성화하고, OAuth 클라이언트를 데스크톱 앱으로 만든 뒤 "
             "받은 JSON을 루트의 credentials.json으로 저장해 주세요."
         )
+    elif connection.status is DriveConnectionStatus.CONNECTED:
+        st.caption("✓ 구글 드라이브 연결됨")
+    elif connection.status is DriveConnectionStatus.RECONNECT_NEEDED:
+        st.warning(
+            "⚠ 구글 드라이브 다시 연결 필요: 저장된 로그인에 드라이브 전체 권한이 없습니다. "
+            "화면 오른쪽 위의 '드라이브 다시 연결 필요'에서 다시 연결해 주세요."
+        )
+    else:
+        st.info("구글 드라이브가 연결되지 않았습니다. 화면 오른쪽 위의 '구글 드라이브 연결' 버튼으로 연결해 주세요.")
 
 
 def _save_to_person_folder(project: Project, label: str, result: ScanResult, source_folder_id: str) -> None:
@@ -459,9 +475,8 @@ def _save_to_person_folder(project: Project, label: str, result: ScanResult, sou
     
     try:
         service, credentials = _drive_client()
-    except InsufficientScopeError as error:
+    except (InsufficientScopeError, DriveLoginRequiredError) as error:
         st.error(str(error))
-        st.info("💡 token.json 파일을 삭제한 후 앱을 다시 시작하면 Google 로그인을 새로 진행할 수 있습니다.")
         return
     except Exception as error:
         logger.exception("드라이브 연결 실패")
