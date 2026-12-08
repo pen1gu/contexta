@@ -8,7 +8,17 @@ from html import escape
 
 import streamlit as st
 
+from contexta.auth import (
+    CredentialsMissingError,
+    DriveConnectionStatus,
+    DriveLoginRequiredError,
+    InsufficientScopeError,
+    build_drive_service,
+    inspect_drive_connection,
+    load_saved_credentials,
+)
 from ui.mock_data import find_sport
+from ui.naver_photo_import import IMPORT_FOLDER_NAME, ImportResult, import_album_photos, load_game_album
 from ui.naver_sports import LoadedGame, load_game, roster_people
 from ui.projects import (
     Project,
@@ -40,6 +50,8 @@ _NO_EVENT = "경기 정보 없음"
 _NAVER_FORM_KEY = "hub_naver_form"
 _NAVER_ERROR_KEY = "hub_naver_error"
 _NAVER_INPUT_KEY = "hub_naver_input"
+_PHOTO_RESULT_KEY = "hub_naver_photo_result"
+_DRIVE_CONNECT_HINT = "구글 드라이브가 연결되어 있지 않습니다. 오른쪽 위 '구글 드라이브 연결' 버튼으로 먼저 연결해 주세요."
 
 
 def bind_targets(targets: dict[str, object]) -> None:
@@ -360,6 +372,7 @@ def _render_hub(project: Project) -> None:
     with st.container(border=True, key="card_hub_info"):
         _render_info(project)
         _render_naver_form(project)
+    _render_photo_import(project)
     st.markdown('<div class="ctx-section">작업</div>', unsafe_allow_html=True)
     with st.container(key="task_grid"):
         _render_task_card(
@@ -520,6 +533,103 @@ def _connect_naver(project: Project, url: str) -> None:
         f"네이버 경기를 {action}. 타임라인 {len(game.timeline)}건 · 선수 {people}명을 불러왔습니다.",
     )
     st.rerun()
+
+
+def _render_photo_import(project: Project) -> None:
+    if not project.naver_game_url:
+        return
+    with st.container(border=True, key="card_naver_photos"):
+        st.markdown(
+            '<div class="ctx-task-title">네이버 스포츠 사진</div>'
+            '<div class="ctx-task-text">연결한 경기의 네이버 포토 앨범을 찾아 사진을 내 드라이브 사진 폴더 안의 '
+            f'"{IMPORT_FOLDER_NAME}" 폴더에 넣습니다. 이미 넣은 사진은 건너뜁니다.</div>',
+            unsafe_allow_html=True,
+        )
+        connected = inspect_drive_connection().status is DriveConnectionStatus.CONNECTED
+        if not project.source_folder_id:
+            st.caption("사진 폴더가 없습니다. 사진 검색 화면에서 드라이브 폴더를 연결한 뒤 다시 와 주세요.")
+        elif not connected:
+            st.caption(_DRIVE_CONNECT_HINT)
+        can_run = bool(project.source_folder_id) and connected
+        if st.button("네이버 사진 가져오기", key="hub_naver_photo_import", type="secondary", disabled=not can_run):
+            _run_photo_import(project)
+        _render_photo_result(project)
+
+
+def _run_photo_import(project: Project) -> None:
+    st.session_state.pop(_PHOTO_RESULT_KEY, None)
+    try:
+        service = _saved_drive_service()
+        with st.spinner("네이버 포토 앨범을 찾는 중입니다."):
+            album = load_game_album(project.naver_game_url)
+        bar = st.progress(0.0, text=f"앨범 '{album.title}' · 사진 {len(album.photos)}장")
+
+        def on_progress(done: int, total: int) -> None:
+            bar.progress(min(1.0, done / total) if total else 1.0, text=f"사진 옮기는 중 {done}/{total}")
+
+        result = import_album_photos(service, project.source_folder_id, album, progress=on_progress)
+    except (DriveLoginRequiredError, InsufficientScopeError, CredentialsMissingError) as error:
+        st.session_state[_PHOTO_RESULT_KEY] = (project.project_id, "error", str(error), "")
+        return
+    except RuntimeError as error:
+        st.session_state[_PHOTO_RESULT_KEY] = (project.project_id, "error", str(error), "")
+        return
+    except Exception as error:
+        logger.exception("네이버 사진 가져오기 실패")
+        st.session_state[_PHOTO_RESULT_KEY] = (
+            project.project_id,
+            "error",
+            f"네이버 사진을 가져오지 못했습니다: {error}",
+            "",
+        )
+        return
+    st.session_state[_PHOTO_RESULT_KEY] = (
+        project.project_id,
+        "done",
+        _photo_result_text(album.title, result),
+        result.folder_id,
+    )
+    if result.failed:
+        logger.warning("네이버 사진 %d장 실패: %s", len(result.failed), "; ".join(result.failed[:5]))
+
+
+def _photo_result_text(album_title: str, result: ImportResult) -> str:
+    text = f"'{album_title}' 사진 {result.uploaded}장을 올렸습니다."
+    if result.skipped:
+        text += f" 이미 있던 {result.skipped}장은 건너뛰었습니다."
+    if result.failed:
+        text += f" {len(result.failed)}장은 올리지 못했습니다. 다시 누르면 못 올린 사진만 다시 시도합니다."
+    return text
+
+
+def _render_photo_result(project: Project) -> None:
+    saved = st.session_state.get(_PHOTO_RESULT_KEY)
+    if not (isinstance(saved, tuple) and len(saved) == 4 and saved[0] == project.project_id):
+        return
+    _, kind, message, folder_id = saved
+    if kind == "error":
+        st.error(message)
+        return
+    st.success(message)
+    st.markdown(
+        '<span class="ctx-link">'
+        f'<a href="https://drive.google.com/drive/folders/{escape(folder_id, quote=True)}" target="_blank" '
+        f'rel="noopener noreferrer">드라이브의 "{IMPORT_FOLDER_NAME}" 폴더 열기</a></span>',
+        unsafe_allow_html=True,
+    )
+
+
+def _saved_drive_service():
+    """저장된 로그인만 쓴다. 브라우저 로그인은 오른쪽 위 연결 버튼에서만 시작한다."""
+    credentials = st.session_state.get("drive_credentials")
+    service = st.session_state.get("drive_service")
+    if credentials is not None and service is not None and credentials.valid:
+        return service
+    credentials = load_saved_credentials()
+    service = build_drive_service(credentials)
+    st.session_state.drive_credentials = credentials
+    st.session_state.drive_service = service
+    return service
 
 
 def _folder_html(project: Project) -> str:
