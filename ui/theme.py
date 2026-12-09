@@ -1483,6 +1483,34 @@ h1, [data-testid="stHeading"] h1 {
     justify-content: flex-start !important;
     text-align: left !important;
 }
+/* 사이드바 워드마크 = 홈(프로젝트 목록) 링크 */
+.st-key-side_brand {
+    margin: 0 0 0.25rem;
+}
+
+.st-key-side_brand button,
+.st-key-side_brand button:hover:not(:disabled),
+.st-key-side_brand button:active:not(:disabled),
+.st-key-side_brand button:focus:not(:focus-visible) {
+    min-height: 2.25rem;
+    padding: 0.25rem 0.5rem !important;
+    border: none !important;
+    background: transparent !important;
+    color: var(--ctx-text) !important;
+    justify-content: flex-start !important;
+}
+
+.st-key-side_brand button p {
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    color: var(--ctx-text) !important;
+    text-decoration: none !important;
+}
+
+.st-key-side_brand button:hover:not(:disabled) p {
+    color: var(--ctx-accent) !important;
+}
 </style>
 """
 

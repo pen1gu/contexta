@@ -13,7 +13,8 @@ def render_sidebar(home_page: object, current: str) -> None:
     active_id = st.session_state.get("active_project_id")
     creating = st.session_state.get("creating_project") is True
     with st.sidebar:
-        st.markdown('<div class="ctx-side-brand">Contexta</div>', unsafe_allow_html=True)
+        if st.button("Contexta", key="side_brand", type="tertiary"):
+            _go_list(home_page)
         st.markdown('<div class="ctx-side-label">프로젝트</div>', unsafe_allow_html=True)
         for project in projects:
             is_active = project.project_id == active_id and not creating
@@ -47,4 +48,11 @@ def _start_create(home_page: object) -> None:
     _clear_draft()
     st.session_state.creating_project = True
     st.session_state.wizard_step = 0
+    st.switch_page(home_page)
+
+
+def _go_list(home_page: object) -> None:
+    st.session_state.pop("active_project_id", None)
+    st.session_state.pop("creating_project", None)
+    st.session_state.pop("confirm_delete", None)
     st.switch_page(home_page)
