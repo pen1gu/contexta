@@ -10,7 +10,7 @@ from pathlib import Path
 
 from contexta.auth import access_token as current_access_token
 from contexta.auth import refresh_access_token
-from contexta.drive import TokenExpiredError, download_thumbnails, list_image_files
+from contexta.drive import TokenExpiredError, download_thumbnails, list_image_files, list_image_files_in_tree
 from contexta.face import ReferenceFace, cosine_threshold, extract_embeddings, matches_target
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,8 @@ ProgressCallback = Callable[[int, int], None]
 class MatchThumbnail:
     filename: str
     content: bytes
+    file_id: str = ""
+    drive_link: str = ""
 
 
 @dataclass
@@ -57,6 +59,7 @@ class _GalleryItem:
     filename: str
     url: str
     content: bytes | None = None
+    drive_link: str = ""
 
 
 @dataclass
@@ -81,6 +84,7 @@ def scan_folder(
     on_progress: ProgressCallback,
     on_before_list: Callable[[], None] | None = None,
     on_match: Callable[[MatchThumbnail], None] | None = None,
+    include_subfolders: bool = False,
 ) -> ScanResult:
     """미캐시 사진은 여덟 장씩 받아 메인 스레드에서 한 장씩 추론한다.
 
@@ -90,7 +94,10 @@ def scan_folder(
     if on_before_list is not None:
         on_before_list()
     cache = _load_cache()
-    files = list_image_files(service, folder_id)
+    if include_subfolders:
+        files = list_image_files_in_tree(service, folder_id)
+    else:
+        files = list_image_files(service, folder_id)
     total = len(files)
     state = _ScanState(credentials=credentials, on_match=on_match)
     on_progress(0, total)
@@ -120,7 +127,7 @@ def scan_folder(
         state.writes_since_save = 0
     _fill_match_thumbnails(state, credentials)
     matches = [
-        MatchThumbnail(filename=item.filename, content=item.content)
+        _match_thumbnail(item)
         for item in state.gallery
         if item.content
     ]
@@ -242,6 +249,15 @@ def _flush_pending(
     state.pending.clear()
 
 
+def drive_file_link(drive_file: dict) -> str:
+    """드라이브에서 파일을 여는 주소. webViewLink가 없으면 파일 ID로 만든다."""
+    link = drive_file.get("webViewLink")
+    if isinstance(link, str) and link:
+        return link
+    file_id = drive_file.get("id")
+    return f"https://drive.google.com/file/d/{file_id}/view" if file_id else ""
+
+
 def _apply_embeddings(
     state: _ScanState,
     drive_file: dict,
@@ -263,6 +279,7 @@ def _apply_embeddings(
             filename=str(drive_file.get("name") or drive_file["id"]),
             url=drive_file["thumbnailLink"],
             content=content,
+            drive_link=drive_file_link(drive_file),
         )
     )
     _emit_match(state, state.gallery[-1])
@@ -281,7 +298,16 @@ def _emit_match(state: _ScanState, item: _GalleryItem) -> None:
         if isinstance(payload, bytes) and payload:
             item.content = payload
     if item.content:
-        state.on_match(MatchThumbnail(filename=item.filename, content=item.content))
+        state.on_match(_match_thumbnail(item))
+
+
+def _match_thumbnail(item: _GalleryItem) -> MatchThumbnail:
+    return MatchThumbnail(
+        filename=item.filename,
+        content=item.content or b"",
+        file_id=item.file_id,
+        drive_link=item.drive_link,
+    )
 
 
 def _fill_match_thumbnails(state: _ScanState, credentials) -> None:

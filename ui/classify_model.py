@@ -94,10 +94,18 @@ def toggle_member(items: tuple[str, ...], item_id: str) -> tuple[str, ...]:
 
 
 def classified_counts(project: Project) -> dict[str, int]:
-    """상황별 사진 수. 자동 분류가 아직 없어서 비어 있다."""
-    return {}
+    """상황별 사진 수. 프로젝트에 저장된 자동 분류 결과를 센다."""
+    counts: dict[str, int] = {}
+    for photo in project.auto_photos:
+        for situation_id in photo.situations:
+            counts[situation_id] = counts.get(situation_id, 0) + 1
+    return counts
 
 
 def photos_for(project: Project, situation: Situation) -> tuple[ClassifiedPhoto, ...]:
-    """상황에 분류된 사진. 자동 분류가 아직 없어서 비어 있다."""
-    return ()
+    """상황에 분류된 사진. 한 장이 여러 상황에 들어갈 수 있다."""
+    return tuple(
+        ClassifiedPhoto(photo.file_id, photo.name, photo.thumbnail_url)
+        for photo in project.auto_photos
+        if situation.situation_id in photo.situations
+    )

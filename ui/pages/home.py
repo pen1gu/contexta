@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from html import escape
 
 import streamlit as st
 
+from contexta.auth import (
+    CredentialsMissingError,
+    DriveConnectionStatus,
+    DriveLoginRequiredError,
+    InsufficientScopeError,
+    build_drive_service,
+    inspect_drive_connection,
+    load_saved_credentials,
+)
 from ui.mock_data import find_sport
+from ui.naver_photo_import import IMPORT_FOLDER_NAME, ImportResult, import_album_photos, load_game_album
 from ui.naver_sports import LoadedGame, load_game, roster_people
 from ui.projects import (
     Project,
+    connect_naver_game,
     create_project,
     delete_project,
+    disconnect_naver_game,
     find_project,
     load_projects,
     save_imported_game,
@@ -29,9 +42,16 @@ from ui.wizard import (
 )
 
 
+logger = logging.getLogger(__name__)
+
 _targets: dict[str, object] = {}
 _WORDMARK = '<div class="ctx-wordmark"><span class="ctx-mark"></span>Contexta</div>'
 _NO_EVENT = "경기 정보 없음"
+_NAVER_FORM_KEY = "hub_naver_form"
+_NAVER_ERROR_KEY = "hub_naver_error"
+_NAVER_INPUT_KEY = "hub_naver_input"
+_PHOTO_RESULT_KEY = "hub_naver_photo_result"
+_DRIVE_CONNECT_HINT = "구글 드라이브가 연결되어 있지 않습니다. 오른쪽 위 '구글 드라이브 연결' 버튼으로 먼저 연결해 주세요."
 
 
 def bind_targets(targets: dict[str, object]) -> None:
@@ -338,6 +358,7 @@ def _render_hub(project: Project) -> None:
     if st.button("← 프로젝트 목록", key="project_list", type="tertiary"):
         st.session_state.pop("active_project_id", None)
         st.session_state.pop("confirm_delete", None)
+        _close_naver_form()
         st.rerun()
     flash = st.session_state.pop("flash", None)
     if isinstance(flash, str):
@@ -349,7 +370,9 @@ def _render_hub(project: Project) -> None:
         unsafe_allow_html=True,
     )
     with st.container(border=True, key="card_hub_info"):
-        st.markdown(_info_html(project), unsafe_allow_html=True)
+        _render_info(project)
+        _render_naver_form(project)
+    _render_photo_import(project)
     st.markdown('<div class="ctx-section">작업</div>', unsafe_allow_html=True)
     with st.container(key="task_grid"):
         _render_task_card(
@@ -368,7 +391,7 @@ def _render_hub(project: Project) -> None:
     _render_delete(project)
 
 
-def _info_html(project: Project) -> str:
+def _render_info(project: Project) -> None:
     items = (
         ("종목", escape(_sport_name(project.sport_id))),
         ("경기", escape(project.event_title or _NO_EVENT)),
@@ -376,15 +399,237 @@ def _info_html(project: Project) -> str:
         ("만든 날짜", date_label(project.created_at)),
         ("마지막 작업", escape(relative_label(project.updated_at or project.created_at))),
         ("사진 폴더", _folder_html(project)),
-        ("네이버 경기", _naver_html(project)),
     )
-    cells = "".join(
+    with st.container(key="hub_info_grid"):
+        columns = st.columns(len(items) + 1)
+        for column, (label, value) in zip(columns, items):
+            with column:
+                st.markdown(_info_item_html(label, value), unsafe_allow_html=True)
+        with columns[-1]:
+            st.markdown(_info_item_html("네이버 경기", _naver_html(project)), unsafe_allow_html=True)
+            _render_naver_actions(project)
+
+
+def _info_item_html(label: str, value: str) -> str:
+    return (
         '<div class="ctx-info-item">'
         f'<span class="ctx-info-label">{label}</span>'
         f'<span class="ctx-info-value">{value}</span></div>'
-        for label, value in items
     )
-    return f'<div class="ctx-info">{cells}</div>'
+
+
+def _render_naver_actions(project: Project) -> None:
+    form_open = st.session_state.get(_NAVER_FORM_KEY) == project.project_id
+    with st.container(horizontal=True, key=f"hub_naver_actions_{project.project_id}"):
+        if not project.naver_game_url:
+            if not form_open and st.button("연결하기", key="hub_naver_connect", type="tertiary"):
+                _open_naver_form(project.project_id)
+            return
+        if not form_open and st.button("변경", key="hub_naver_change", type="tertiary"):
+            _open_naver_form(project.project_id)
+        if st.button("연결 해제", key="hub_naver_disconnect", type="tertiary"):
+            try:
+                disconnect_naver_game(project.project_id)
+            except RuntimeError as error:
+                st.error(str(error))
+                return
+            _close_naver_form()
+            st.session_state.hub_notice = (
+                "success",
+                "네이버 경기 연결을 해제했습니다. 불러온 타임라인과 명단은 그대로 두었습니다.",
+            )
+            st.rerun()
+
+
+def _render_naver_form(project: Project) -> None:
+    notice = st.session_state.pop("hub_notice", None)
+    if isinstance(notice, tuple) and len(notice) == 2:
+        kind, message = notice
+        if kind == "success":
+            st.success(message)
+        else:
+            st.error(message)
+    if st.session_state.get(_NAVER_FORM_KEY) != project.project_id:
+        return
+    with st.container(key="hub_naver_form_box"):
+        _render_naver_form_fields(project)
+
+
+def _render_naver_form_fields(project: Project) -> None:
+    changing = bool(project.naver_game_url)
+    with st.form(key=f"hub_naver_form_{project.project_id}", border=False):
+        link_column, submit_column, cancel_column = st.columns([6, 1, 1], vertical_alignment="bottom")
+        with link_column:
+            url = st.text_input(
+                "바꿀 네이버 경기 링크" if changing else "네이버 경기 링크",
+                key=_NAVER_INPUT_KEY,
+                placeholder=NAVER_URL_EXAMPLE,
+            )
+        with submit_column:
+            submitted = st.form_submit_button(
+                "변경" if changing else "연결",
+                type="primary",
+                use_container_width=True,
+            )
+        with cancel_column:
+            cancelled = st.form_submit_button("취소", type="secondary", use_container_width=True)
+    if cancelled:
+        _close_naver_form()
+        st.rerun()
+    if submitted:
+        _connect_naver(project, url)
+    error = st.session_state.get(_NAVER_ERROR_KEY)
+    if isinstance(error, str) and error:
+        st.error(error)
+        st.caption(
+            f"링크는 이런 모양이어야 합니다: {NAVER_URL_EXAMPLE} "
+            "링크가 맞는데도 안 되면 잠시 뒤 다시 시도해 주세요."
+        )
+
+
+def _open_naver_form(project_id: str) -> None:
+    st.session_state[_NAVER_FORM_KEY] = project_id
+    st.session_state.pop(_NAVER_ERROR_KEY, None)
+    st.session_state.pop(_NAVER_INPUT_KEY, None)
+    st.rerun()
+
+
+def _close_naver_form() -> None:
+    st.session_state.pop(_NAVER_FORM_KEY, None)
+    st.session_state.pop(_NAVER_ERROR_KEY, None)
+    st.session_state.pop(_NAVER_INPUT_KEY, None)
+
+
+def _connect_naver(project: Project, url: str) -> None:
+    cleaned = url.strip()
+    changing = bool(project.naver_game_url)
+    if not cleaned:
+        st.session_state[_NAVER_ERROR_KEY] = "네이버 경기 링크를 입력해 주세요."
+        return
+    try:
+        with st.spinner("경기 정보를 불러오는 중입니다."):
+            game = load_game(cleaned)
+        connect_naver_game(
+            project.project_id,
+            cleaned,
+            game.timeline,
+            game.highlight_ids,
+            roster_people(game),
+            event_title=game.event_title,
+            event_date=game.event_date,
+        )
+    except RuntimeError as error:
+        st.session_state[_NAVER_ERROR_KEY] = str(error)
+        return
+    except Exception:
+        logger.exception("네이버 경기 연결 실패")
+        st.session_state[_NAVER_ERROR_KEY] = "네이버 경기 데이터를 가져오지 못했습니다."
+        return
+    _close_naver_form()
+    people = len(roster_people(game))
+    action = "바꿨습니다" if changing else "연결했습니다"
+    st.session_state.hub_notice = (
+        "success",
+        f"네이버 경기를 {action}. 타임라인 {len(game.timeline)}건 · 선수 {people}명을 불러왔습니다.",
+    )
+    st.rerun()
+
+
+def _render_photo_import(project: Project) -> None:
+    if not project.naver_game_url:
+        return
+    with st.container(border=True, key="card_naver_photos"):
+        st.markdown(
+            '<div class="ctx-task-title">네이버 스포츠 사진</div>'
+            '<div class="ctx-task-text">연결한 경기의 네이버 포토 앨범을 찾아 사진을 내 드라이브 사진 폴더 안의 '
+            f'"{IMPORT_FOLDER_NAME}" 폴더에 넣습니다. 이미 넣은 사진은 건너뜁니다.</div>',
+            unsafe_allow_html=True,
+        )
+        connected = inspect_drive_connection().status is DriveConnectionStatus.CONNECTED
+        if not project.source_folder_id:
+            st.caption("사진 폴더가 없습니다. 사진 검색 화면에서 드라이브 폴더를 연결한 뒤 다시 와 주세요.")
+        elif not connected:
+            st.caption(_DRIVE_CONNECT_HINT)
+        can_run = bool(project.source_folder_id) and connected
+        if st.button("네이버 사진 가져오기", key="hub_naver_photo_import", type="secondary", disabled=not can_run):
+            _run_photo_import(project)
+        _render_photo_result(project)
+
+
+def _run_photo_import(project: Project) -> None:
+    st.session_state.pop(_PHOTO_RESULT_KEY, None)
+    try:
+        service = _saved_drive_service()
+        with st.spinner("네이버 포토 앨범을 찾는 중입니다."):
+            album = load_game_album(project.naver_game_url)
+        bar = st.progress(0.0, text=f"앨범 '{album.title}' · 사진 {len(album.photos)}장")
+
+        def on_progress(done: int, total: int) -> None:
+            bar.progress(min(1.0, done / total) if total else 1.0, text=f"사진 옮기는 중 {done}/{total}")
+
+        result = import_album_photos(service, project.source_folder_id, album, progress=on_progress)
+    except (DriveLoginRequiredError, InsufficientScopeError, CredentialsMissingError) as error:
+        st.session_state[_PHOTO_RESULT_KEY] = (project.project_id, "error", str(error), "")
+        return
+    except RuntimeError as error:
+        st.session_state[_PHOTO_RESULT_KEY] = (project.project_id, "error", str(error), "")
+        return
+    except Exception as error:
+        logger.exception("네이버 사진 가져오기 실패")
+        st.session_state[_PHOTO_RESULT_KEY] = (
+            project.project_id,
+            "error",
+            f"네이버 사진을 가져오지 못했습니다: {error}",
+            "",
+        )
+        return
+    st.session_state[_PHOTO_RESULT_KEY] = (
+        project.project_id,
+        "done",
+        _photo_result_text(album.title, result),
+        result.folder_id,
+    )
+    if result.failed:
+        logger.warning("네이버 사진 %d장 실패: %s", len(result.failed), "; ".join(result.failed[:5]))
+
+
+def _photo_result_text(album_title: str, result: ImportResult) -> str:
+    text = f"'{album_title}' 사진 {result.uploaded}장을 올렸습니다."
+    if result.skipped:
+        text += f" 이미 있던 {result.skipped}장은 건너뛰었습니다."
+    if result.failed:
+        text += f" {len(result.failed)}장은 올리지 못했습니다. 다시 누르면 못 올린 사진만 다시 시도합니다."
+    return text
+
+
+def _render_photo_result(project: Project) -> None:
+    saved = st.session_state.get(_PHOTO_RESULT_KEY)
+    if not (isinstance(saved, tuple) and len(saved) == 4 and saved[0] == project.project_id):
+        return
+    _, kind, message, folder_id = saved
+    if kind == "error":
+        st.error(message)
+        return
+    st.success(message)
+    st.markdown(
+        '<span class="ctx-link">'
+        f'<a href="https://drive.google.com/drive/folders/{escape(folder_id, quote=True)}" target="_blank" '
+        f'rel="noopener noreferrer">드라이브의 "{IMPORT_FOLDER_NAME}" 폴더 열기</a></span>',
+        unsafe_allow_html=True,
+    )
+
+
+def _saved_drive_service():
+    """저장된 로그인만 쓴다. 브라우저 로그인은 오른쪽 위 연결 버튼에서만 시작한다."""
+    credentials = st.session_state.get("drive_credentials")
+    service = st.session_state.get("drive_service")
+    if credentials is not None and service is not None and credentials.valid:
+        return service
+    credentials = load_saved_credentials()
+    service = build_drive_service(credentials)
+    st.session_state.drive_credentials = credentials
+    st.session_state.drive_service = service
+    return service
 
 
 def _folder_html(project: Project) -> str:

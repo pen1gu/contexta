@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from html import escape
 
 import pandas as pd
 import streamlit as st
+
+from contexta.auth import (
+    CredentialsMissingError,
+    DriveLoginRequiredError,
+    InsufficientScopeError,
+    access_token,
+)
+from contexta.drive import download_thumbnails
+from ui.auto_classify import auto_classify_project, parse_clock_time, summary_text
+from ui.drive_connection import saved_drive_session
+from ui.naver_photo_import import load_game_summary
 
 from ui.classify_model import (
     ClassifiedPhoto,
@@ -23,6 +35,7 @@ from ui.projects import (
     Project,
     find_project,
     save_imported_game,
+    save_auto_classification,
     save_roster,
     update_event_info,
     update_selection,
@@ -35,6 +48,10 @@ from ui.wizard import NAVER_URL_EXAMPLE, folder_id_from_input
 _SITUATION_KEY = "classify_situation"
 _PICKS_KEY = "classify_picks"
 _LARGE_KEY = "classify_large_index"
+_THUMBS_KEY = "classify_thumbnails"
+_AUTO_FLASH_KEY = "auto_classify_flash"
+
+logger = logging.getLogger(__name__)
 
 
 def render() -> None:
@@ -68,7 +85,84 @@ def _go_home() -> None:
     st.switch_page(target)
 
 
+def _render_auto_classify(project: Project) -> None:
+    flash = st.session_state.pop(_AUTO_FLASH_KEY, None)
+    with st.container(horizontal=True, vertical_alignment="center", key="auto_classify_bar"):
+        clicked = st.button(
+            "자동 분류",
+            key="auto_classify",
+            type="primary",
+            disabled=not project.source_folder_id,
+            help="드라이브 사진 폴더(하위 폴더 포함)를 촬영 시각과 네이버 캡션으로 상황별로 나눕니다. 사진은 읽기만 하고 바꾸지 않습니다.",
+        )
+        if not project.source_folder_id:
+            st.caption("사진 폴더를 연결하면 자동 분류를 쓸 수 있어요.")
+    if clicked:
+        _run_auto_classify(project)
+    if isinstance(flash, str):
+        st.success(flash)
+    elif project.auto_summary:
+        st.caption(project.auto_summary)
+
+
+def _run_auto_classify(project: Project) -> None:
+    bar = st.progress(0.0, text="드라이브 사진 목록을 읽는 중")
+    try:
+        service, _ = saved_drive_session()
+        kickoff = None
+        if project.naver_game_url:
+            try:
+                kickoff = parse_clock_time(load_game_summary(project.naver_game_url).kickoff)
+            except RuntimeError as error:
+                st.warning(f"킥오프 시간을 읽지 못해 직접 촬영한 사진은 분류하지 못합니다. {error}")
+
+        def on_progress(done: int, total: int) -> None:
+            bar.progress(min(1.0, done / total) if total else 1.0, text=f"사진 분류 중 {done}/{total}")
+
+        photos, summary = auto_classify_project(service, project, kickoff, progress=on_progress)
+        text = summary_text(summary)
+        save_auto_classification(project.project_id, photos, text)
+    except (DriveLoginRequiredError, InsufficientScopeError, CredentialsMissingError) as error:
+        bar.empty()
+        st.error(str(error))
+        return
+    except Exception as error:
+        bar.empty()
+        logger.exception("자동 분류 실패")
+        st.error(f"자동 분류에 실패했습니다: {error}")
+        return
+    st.session_state.pop(_THUMBS_KEY, None)
+    st.session_state[_AUTO_FLASH_KEY] = text
+    st.rerun()
+
+
+def _thumbnail_sources(photos: tuple[ClassifiedPhoto, ...]) -> dict[str, bytes]:
+    """비공개 파일의 썸네일은 로그인으로만 받을 수 있어서, 저장된 로그인으로 받아 세션에 둔다."""
+    cache = st.session_state.setdefault(_THUMBS_KEY, {})
+    missing = [(photo.file_id, photo.thumbnail_url) for photo in photos if photo.file_id not in cache and photo.thumbnail_url]
+    if missing:
+        try:
+            _, credentials = saved_drive_session()
+            downloaded = download_thumbnails(missing, access_token(credentials))
+        except Exception:
+            logger.exception("썸네일을 받지 못했습니다.")
+            downloaded = {}
+        for file_id, payload in downloaded.items():
+            if isinstance(payload, bytes) and payload:
+                cache[file_id] = payload
+    return cache
+
+
+def _show_photo(photo: ClassifiedPhoto, thumbs: dict[str, bytes]) -> None:
+    payload = thumbs.get(photo.file_id)
+    if payload:
+        st.image(payload, width="stretch")
+    else:
+        st.caption("미리보기를 불러오지 못했습니다. '자동 분류'를 다시 누르면 갱신됩니다.")
+
+
 def _render_workspace(project: Project) -> None:
+    _render_auto_classify(project)
     only_highlights = False
     if project.timeline:
         only_highlights = st.toggle(
@@ -150,9 +244,9 @@ def _render_empty_photos(project: Project) -> None:
     with st.container(key="empty_photos"):
         st.markdown(
             '<div class="ctx-empty"><div class="ctx-empty-icon">🖼️</div>'
-            '<div class="ctx-empty-title">아직 분류된 사진이 없어요</div>'
-            '<div class="ctx-empty-text">상황별 자동 분류는 다음 업데이트에서 제공됩니다. '
-            "분류가 끝나면 이 자리에 사진이 모이고, 크게 보면서 베스트컷을 고를 수 있어요.</div></div>",
+            f'<div class="ctx-empty-title">{"이 상황에 분류된 사진이 없어요" if project.auto_summary else "아직 분류된 사진이 없어요"}</div>'
+            '<div class="ctx-empty-text">위의 \'자동 분류\'를 누르면 드라이브 사진을 촬영 시각과 네이버 캡션으로 '
+            "상황별로 나눕니다. 분류가 끝나면 이 자리에 사진이 모이고, 크게 보면서 베스트컷을 고를 수 있어요.</div></div>",
             unsafe_allow_html=True,
         )
         if project.source_folder_id:
@@ -206,10 +300,11 @@ def _render_photo_grid(situation: Situation, photos: tuple[ClassifiedPhoto, ...]
     chosen = picks.get("selected", ())
     best = picks.get("best", ())
     st.caption(f"{len(photos)}장 · 선택 {len(chosen)}장 · 베스트컷 {len(best)}장")
+    thumbs = _thumbnail_sources(photos)
     with st.container(key="photo_grid"):
         for index, photo in enumerate(photos):
             with st.container(border=True, key=f"card_photo_{index}"):
-                st.image(photo.thumbnail_url, width="stretch")
+                _show_photo(photo, thumbs)
                 st.caption(photo.name)
                 with st.container(horizontal=True):
                     st.button(
@@ -236,7 +331,7 @@ def _large_view(photos: tuple[ClassifiedPhoto, ...]) -> None:
     index = st.session_state.get(_LARGE_KEY, 0) % len(photos)
     photo = photos[index]
     picks = _picks()
-    st.image(photo.thumbnail_url, width="stretch")
+    _show_photo(photo, _thumbnail_sources((photo,)))
     st.caption(f"{index + 1} / {len(photos)} · {photo.name}")
     with st.container(horizontal=True):
         st.button("← 이전", key="large_prev", on_click=_step_large, args=(-1, len(photos)))
