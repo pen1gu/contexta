@@ -141,7 +141,7 @@ def test_classify_files_직접_촬영과_네이버를_따로_분류하고_미분
         "가까운 경기 상황 없음": 1,
         "캡션에 상황 단서 없음": 1,
     }
-    assert "6장 중 2장 분류" in summary_text(summary)
+    assert summary_text(summary) == "분류 2 · 미분류 4"
 
 
 def test_classify_files_킥오프가_없으면_직접_촬영은_미분류(tmp_path):

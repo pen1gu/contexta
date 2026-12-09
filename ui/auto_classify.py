@@ -204,13 +204,8 @@ def classify_files(
 
 
 def summary_text(summary: AutoSummary) -> str:
-    text = (
-        f"자동 분류: 전체 {summary.total}장 중 {summary.classified}장 분류, "
-        f"{summary.total - summary.classified}장 미분류 (직접 촬영 {summary.own_photos}장 · 네이버 {summary.naver_photos}장)."
-    )
-    if summary.unclassified:
-        text += " 미분류 이유: " + ", ".join(f"{reason} {count}장" for reason, count in summary.unclassified) + "."
-    return text
+    """짧은 결과 한 줄. 이유별 내역은 쓰지 않는다."""
+    return f"분류 {summary.classified} · 미분류 {summary.total - summary.classified}"
 
 
 def auto_classify_project(

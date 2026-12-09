@@ -49,7 +49,6 @@ _SITUATION_KEY = "classify_situation"
 _PICKS_KEY = "classify_picks"
 _LARGE_KEY = "classify_large_index"
 _THUMBS_KEY = "classify_thumbnails"
-_AUTO_FLASH_KEY = "auto_classify_flash"
 
 logger = logging.getLogger(__name__)
 
@@ -86,23 +85,15 @@ def _go_home() -> None:
 
 
 def _render_auto_classify(project: Project) -> None:
-    flash = st.session_state.pop(_AUTO_FLASH_KEY, None)
     with st.container(horizontal=True, vertical_alignment="center", key="auto_classify_bar"):
         clicked = st.button(
             "자동 분류",
             key="auto_classify",
             type="primary",
             disabled=not project.source_folder_id,
-            help="드라이브 사진 폴더(하위 폴더 포함)를 촬영 시각과 네이버 캡션으로 상황별로 나눕니다. 사진은 읽기만 하고 바꾸지 않습니다.",
         )
-        if not project.source_folder_id:
-            st.caption("사진 폴더를 연결하면 자동 분류를 쓸 수 있어요.")
     if clicked:
         _run_auto_classify(project)
-    if isinstance(flash, str):
-        st.success(flash)
-    elif project.auto_summary:
-        st.caption(project.auto_summary)
 
 
 def _run_auto_classify(project: Project) -> None:
@@ -114,14 +105,13 @@ def _run_auto_classify(project: Project) -> None:
             try:
                 kickoff = parse_clock_time(load_game_summary(project.naver_game_url).kickoff)
             except RuntimeError as error:
-                st.warning(f"킥오프 시간을 읽지 못해 직접 촬영한 사진은 분류하지 못합니다. {error}")
+                st.warning(f"킥오프 시간 없음: {error}")
 
         def on_progress(done: int, total: int) -> None:
             bar.progress(min(1.0, done / total) if total else 1.0, text=f"사진 분류 중 {done}/{total}")
 
         photos, summary = auto_classify_project(service, project, kickoff, progress=on_progress)
-        text = summary_text(summary)
-        save_auto_classification(project.project_id, photos, text)
+        save_auto_classification(project.project_id, photos, summary_text(summary))
     except (DriveLoginRequiredError, InsufficientScopeError, CredentialsMissingError) as error:
         bar.empty()
         st.error(str(error))
@@ -132,7 +122,6 @@ def _run_auto_classify(project: Project) -> None:
         st.error(f"자동 분류에 실패했습니다: {error}")
         return
     st.session_state.pop(_THUMBS_KEY, None)
-    st.session_state[_AUTO_FLASH_KEY] = text
     st.rerun()
 
 
@@ -158,7 +147,7 @@ def _show_photo(photo: ClassifiedPhoto, thumbs: dict[str, bytes]) -> None:
     if payload:
         st.image(payload, width="stretch")
     else:
-        st.caption("미리보기를 불러오지 못했습니다. '자동 분류'를 다시 누르면 갱신됩니다.")
+        st.caption("미리보기 없음")
 
 
 def _render_workspace(project: Project) -> None:
@@ -169,7 +158,6 @@ def _render_workspace(project: Project) -> None:
             "하이라이트만 보기",
             value=bool(project.highlight_ids),
             key="classify_only_highlights",
-            help="별표(★)로 하이라이트 표시한 경기 상황만 목록에 보여 줍니다.",
         )
     situations = build_situations(
         project, classified_counts(project), only_highlights=only_highlights
@@ -245,8 +233,7 @@ def _render_empty_photos(project: Project) -> None:
         st.markdown(
             '<div class="ctx-empty"><div class="ctx-empty-icon is-photo" role="img" aria-label="사진 없음"></div>'
             f'<div class="ctx-empty-title">{"이 상황에 분류된 사진이 없어요" if project.auto_summary else "아직 분류된 사진이 없어요"}</div>'
-            '<div class="ctx-empty-text">위의 \'자동 분류\'를 누르면 드라이브 사진을 촬영 시각과 네이버 캡션으로 '
-            "상황별로 나눕니다. 분류가 끝나면 이 자리에 사진이 모이고, 크게 보면서 베스트컷을 고를 수 있어요.</div></div>",
+            "</div>",
             unsafe_allow_html=True,
         )
         if project.source_folder_id:
@@ -258,11 +245,6 @@ def _render_empty_photos(project: Project) -> None:
                 unsafe_allow_html=True,
             )
             return
-        st.markdown(
-            '<div class="ctx-empty-text" style="text-align:center">'
-            "사진이 들어 있는 드라이브 폴더를 연결해 두면 분류 때 그 폴더를 사용합니다.</div>",
-            unsafe_allow_html=True,
-        )
         folder_text = st.text_input(
             "드라이브 폴더 링크 또는 ID",
             key="classify_folder",
@@ -359,10 +341,8 @@ def _render_roster(project: Project) -> None:
     if isinstance(flash, str):
         st.success(flash)
     if project.naver_game_url:
-        st.caption("네이버 경기 라인업에서 채운 명단입니다. 표를 고친 뒤 '명단 저장'을 눌러 주세요.")
         if st.button("네이버에서 다시 불러오기", key="naver_reload", type="tertiary"):
             _import_game(project, project.naver_game_url)
-        st.caption("다시 불러오면 표에서 고친 내용은 덮어쓰고, 직접 추가한 선수는 유지합니다.")
     else:
         with st.expander("네이버 경기 링크로 명단 채우기", expanded=not project.roster):
             url = st.text_input(
@@ -373,7 +353,7 @@ def _render_roster(project: Project) -> None:
             if st.button("불러오기", key="classify_naver_fetch", type="secondary", disabled=not url.strip()):
                 _import_game(project, url.strip(), attach=True)
     if not project.roster:
-        st.info("명단이 비어 있습니다. 표 아래 + 를 눌러 한 줄씩 추가하거나 네이버 경기에서 불러오세요.")
+        st.info("명단 없음")
     rows = roster_rows(project.roster, project.selected_people)
     frame = pd.DataFrame(
         {
@@ -434,10 +414,6 @@ def _import_game(project: Project, url: str, *, attach: bool = False) -> None:
         )
     except RuntimeError as error:
         st.error(str(error))
-        st.caption(
-            f"링크는 이런 모양이어야 합니다: {NAVER_URL_EXAMPLE} "
-            "맞는데도 안 되면 표에 직접 입력해 주세요."
-        )
         return
     st.session_state.roster_token = st.session_state.get("roster_token", 0) + 1
     st.session_state.classify_flash = f"선수 {len(roster_people(game))}명을 네이버 라인업에서 불러왔습니다."

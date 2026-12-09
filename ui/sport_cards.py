@@ -30,7 +30,7 @@ def render_sport_picker(draft: Draft) -> None:
     if chosen is not None:
         st.markdown(f"선택한 종목: **{chosen.name}** · {chosen.category}")
     if not matches:
-        st.info("검색 결과가 없습니다. 다른 분류를 고르거나 검색어를 바꿔 보세요.")
+        st.info("검색 결과 없음")
         return
     st.caption(f"{len(matches)}개 종목")
     with st.container(key="sport_grid"):
