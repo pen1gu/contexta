@@ -44,7 +44,7 @@ _load_dotenv(Path(__file__).resolve().parent / ".env")
 st.set_page_config(
     page_title="Contexta",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 inject_theme()
 
