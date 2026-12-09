@@ -16,6 +16,7 @@ from contexta.auth import (
     access_token,
 )
 from contexta.drive import download_thumbnails, fresh_thumbnail_urls
+from contexta.thumbnail_cache import read_thumbnail, write_thumbnail
 from ui.auto_classify import auto_classify_project, parse_clock_time, summary_text
 from ui.drive_connection import saved_drive_session
 from ui.naver_photo_import import load_game_summary
@@ -128,6 +129,11 @@ def _thumbnail_sources(photos: tuple[ClassifiedPhoto, ...]) -> dict[str, bytes]:
     """비공개 파일의 썸네일은 로그인으로만 받을 수 있어서, 저장된 로그인으로 받아 세션에 둔다."""
     cache = st.session_state.setdefault(_THUMBS_KEY, {})
     missing = [photo.file_id for photo in photos if photo.file_id not in cache]
+    for file_id in missing:
+        cached = read_thumbnail(file_id)
+        if cached:
+            cache[file_id] = cached
+    missing = [file_id for file_id in missing if file_id not in cache]
     if missing:
         try:
             service, credentials = saved_drive_session()
@@ -139,6 +145,7 @@ def _thumbnail_sources(photos: tuple[ClassifiedPhoto, ...]) -> dict[str, bytes]:
         for file_id, payload in downloaded.items():
             if isinstance(payload, bytes) and payload:
                 cache[file_id] = payload
+                write_thumbnail(file_id, payload)
     return cache
 
 
