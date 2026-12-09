@@ -1511,6 +1511,25 @@ h1, [data-testid="stHeading"] h1 {
 .st-key-side_brand button:hover:not(:disabled) p {
     color: var(--ctx-accent) !important;
 }
+/* 캡션: Streamlit 기본 투명도 0.6 때문에 흐리던 글자 */
+[data-testid="stCaptionContainer"] {
+    opacity: 1 !important;
+}
+
+[data-testid="stCaptionContainer"] * {
+    opacity: 1 !important;
+}
+
+/* 업로드 안내(200MB per file) 글자 */
+[data-testid="stFileUploaderDropzoneInstructions"] *,
+[data-testid="stFileUploaderDropzoneInstructions"] {
+    color: var(--ctx-muted) !important;
+}
+
+/* 하이라이트 별 버튼: 클릭 영역 너비 16px → 24px 이상 */
+[class*="st-key-star_"] button {
+    min-width: 1.75rem;
+}
 </style>
 """
 
