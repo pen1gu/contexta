@@ -340,12 +340,39 @@ def _render_hub(project: Project) -> None:
     if isinstance(flash, str):
         st.warning(flash)
     st.title(project.name)
+    subtitle = _game_subtitle(project)
+    if subtitle:
+        st.markdown(f'<div class="ctx-subtitle">{subtitle}</div>', unsafe_allow_html=True)
     with st.container(key="hub_props"):
         _render_info(project)
+    _render_entries()
     _render_naver_form(project)
     _render_photo_import(project)
     st.divider()
     _render_delete(project)
+
+
+def _game_subtitle(project: Project) -> str:
+    parts = []
+    if project.event_title:
+        parts.append(escape(project.event_title))
+    day = date_label(project.event_date)
+    if project.event_date and day and day != "—":
+        parts.append(escape(day))
+    return " · ".join(parts)
+
+
+def _render_entries() -> None:
+    classify = _targets.get("classify")
+    search = _targets.get("search")
+    if classify is None or search is None:
+        return
+    with st.container(key="hub_entries"):
+        left, right = st.columns(2, gap="medium")
+        with left:
+            st.page_link(classify, label="사진 분류", width="stretch")
+        with right:
+            st.page_link(search, label="사진 검색", width="stretch")
 
 
 def _render_info(project: Project) -> None:

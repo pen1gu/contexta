@@ -42,7 +42,7 @@ from ui.projects import (
     update_source_folder,
 )
 from ui.roster_rows import roster_from_rows, roster_rows
-from ui.routing import home_page
+from ui.routing import home_page, render_breadcrumb
 from ui.wizard import NAVER_URL_EXAMPLE, folder_id_from_input
 
 _SITUATION_KEY = "classify_situation"
@@ -59,6 +59,7 @@ def render() -> None:
         _go_home()
         return
     st.markdown('<span class="ctx-wide"></span>', unsafe_allow_html=True)
+    render_breadcrumb(project.name, "사진 분류")
     st.title("사진 분류")
     photos_tab, roster_tab = st.tabs(["상황별 사진", "선수 명단"])
     with photos_tab:

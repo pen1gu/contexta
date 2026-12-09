@@ -1,4 +1,4 @@
-"""왼쪽 사이드바: 프로젝트 목록과 현재 프로젝트의 화면 링크."""
+"""왼쪽 사이드바: 프로젝트 목록과 새 프로젝트."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from ui.pages.home import _clear_draft
 from ui.projects import load_projects, touch_project
 
 
-def render_sidebar(home_page: object, classify_page: object | None, search_page: object | None, current: str) -> None:
+def render_sidebar(home_page: object, current: str) -> None:
     projects = load_projects()
     active_id = st.session_state.get("active_project_id")
     creating = st.session_state.get("creating_project") is True
@@ -27,9 +27,6 @@ def render_sidebar(home_page: object, classify_page: object | None, search_page:
                 width="stretch",
             ):
                 _open_project(project.project_id, home_page)
-            if is_active and classify_page is not None and search_page is not None:
-                st.page_link(classify_page, label="사진 분류")
-                st.page_link(search_page, label="사진 검색")
         if st.button("+ 새 프로젝트", key="side_new_project", type="tertiary", width="stretch"):
             _start_create(home_page)
 

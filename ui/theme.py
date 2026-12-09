@@ -1296,6 +1296,193 @@ button[kind="tertiary"]:hover:not(:disabled) {
 [class*="st-key-card_photo_"] > [data-testid="stLayoutWrapper"] {
     padding: 0 0.75rem;
 }
+/* ---- Contexta 톤 (쿨 뉴트럴 + 딥 블루) ---- */
+:root {
+    --ctx-bg-soft: #f4f5f7;
+    --ctx-hover: #eaecf0;
+    --ctx-active: #e3e7ef;
+    --ctx-border: #e4e7ec;
+    --ctx-border-strong: #cdd2db;
+    --ctx-text: #1d2330;
+    --ctx-muted: #5b6475;
+    --ctx-accent: #1f5fd6;
+    --ctx-accent-hover: #184cb0;
+    --ctx-accent-soft: #e8effc;
+    --ctx-focus: #1f5fd6;
+    --ctx-sidebar-bg: #f3f5f8;
+}
+
+h1, [data-testid="stHeading"] h1 {
+    font-size: 2rem !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.03em !important;
+    padding: 0 0 0.375rem !important;
+}
+
+.ctx-subtitle {
+    margin: 0 0 1.25rem;
+    font-size: 0.9375rem;
+    color: var(--ctx-muted);
+}
+
+/* 사이드바: 쿨 슬레이트 */
+[data-testid="stSidebar"] {
+    background: var(--ctx-sidebar-bg) !important;
+    border-right: 1px solid #dfe3ea;
+}
+
+.ctx-side-brand {
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    color: var(--ctx-text);
+}
+
+[class*="st-key-side_proj_"] button {
+    position: relative;
+}
+
+[class*="st-key-side_proj_on_"] button,
+[class*="st-key-side_proj_cur_"] button {
+    background: var(--ctx-active) !important;
+}
+
+[class*="st-key-side_proj_on_"] button::before,
+[class*="st-key-side_proj_cur_"] button::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.45rem;
+    bottom: 0.45rem;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--ctx-accent);
+}
+
+/* 속성 라벨 */
+.ctx-prop-label {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--ctx-muted);
+}
+
+/* 카드: 조금 더 둥글게, 호버 그림자 */
+[class*="st-key-card_project_"],
+[class*="st-key-card_photo_"],
+.st-key-card_hub_info,
+.st-key-card_naver_photos {
+    border-radius: 10px !important;
+    border-color: var(--ctx-border) !important;
+    transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+[class*="st-key-card_project_"]:hover,
+[class*="st-key-card_photo_"]:hover {
+    box-shadow: 0 6px 18px rgba(29, 35, 48, 0.09) !important;
+}
+
+[data-testid="stDataFrame"],
+[data-testid="stDataEditor"] {
+    border-radius: 8px;
+}
+
+/* 프로젝트 상세: 진입 카드 */
+.st-key-hub_entries {
+    margin: 0.5rem 0 1.75rem;
+}
+
+.st-key-hub_entries [data-testid="stPageLink-NavLink"] {
+    display: flex;
+    align-items: center;
+    min-height: 4rem;
+    padding: 0 1.25rem;
+    border: 1px solid var(--ctx-border);
+    border-radius: 10px;
+    background: var(--ctx-bg);
+    text-decoration: none;
+    transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.st-key-hub_entries [data-testid="stPageLink-NavLink"] p {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ctx-text);
+}
+
+.st-key-hub_entries [data-testid="stPageLink-NavLink"]:hover {
+    border-color: #c9d4ea;
+    box-shadow: 0 6px 18px rgba(29, 35, 48, 0.09);
+}
+
+.st-key-hub_entries [data-testid="stPageLink-NavLink"]:hover p {
+    color: var(--ctx-accent);
+}
+
+/* 경로 표시 */
+.st-key-ctx_breadcrumb {
+    gap: 0.375rem !important;
+    align-items: center !important;
+    margin: 0 0 0.25rem;
+}
+
+.st-key-ctx_breadcrumb [data-testid="stPageLink-NavLink"] {
+    min-height: 1.75rem;
+    padding: 0 0.25rem;
+    border-radius: 4px;
+    text-decoration: none;
+}
+
+.st-key-ctx_breadcrumb [data-testid="stPageLink-NavLink"] p {
+    font-size: 0.875rem;
+    color: var(--ctx-muted);
+}
+
+.st-key-ctx_breadcrumb [data-testid="stPageLink-NavLink"]:hover p {
+    color: var(--ctx-accent);
+}
+
+.ctx-crumb-sep,
+.ctx-crumb-current {
+    font-size: 0.875rem;
+    color: var(--ctx-muted);
+}
+
+.ctx-crumb-current {
+    color: var(--ctx-text);
+    font-weight: 500;
+}
+
+[class*="st-key-card_photo_"] button[kind="primary"],
+[role="dialog"] button[kind="primary"] {
+    color: var(--ctx-accent);
+}
+
+[class*="st-key-card_photo_"] button[kind="primary"] p,
+[role="dialog"] button[kind="primary"] p {
+    color: var(--ctx-accent);
+}
+/* 네이버 경기 행: 마크다운의 -16px 아래 여백 때문에 링크가 버튼보다 내려가던 문제 */
+[class*="st-key-prop_"] [data-testid="stMarkdownContainer"] {
+    margin-bottom: 0 !important;
+}
+
+[class*="st-key-prop_"] [data-testid="stMarkdownContainer"] > div {
+    margin-bottom: 0 !important;
+}
+
+/* 진입 카드: 제목 왼쪽 정렬 */
+.st-key-hub_entries [data-testid="stPageLink-NavLink"] {
+    justify-content: flex-start !important;
+}
+
+.st-key-hub_entries [data-testid="stPageLink-NavLink"] > span,
+.st-key-hub_entries [data-testid="stPageLink-NavLink"] [data-testid="stMarkdownContainer"] {
+    width: 100%;
+    justify-content: flex-start !important;
+    text-align: left !important;
+}
 </style>
 """
 

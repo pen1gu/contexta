@@ -71,5 +71,5 @@ else:
 render_drive_connection()
 
 navigation = st.navigation(pages, position="hidden")
-render_sidebar(home_page, classify_page, search_page, navigation.url_path)
+render_sidebar(home_page, navigation.url_path)
 navigation.run()
