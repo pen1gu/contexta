@@ -15,7 +15,7 @@ _THEME_STYLE = """
     --ctx-border: #e7e7e4;
     --ctx-border-strong: #d3d3cf;
     --ctx-text: #37352f;
-    --ctx-muted: #787774;
+    --ctx-muted: #66655f;
     --ctx-accent: #2383e2;
     --ctx-accent-hover: #1a6fc4;
     --ctx-accent-soft: #e8f1fb;
@@ -820,7 +820,7 @@ h1, [data-testid="stCaptionContainer"] {
     border-radius: 999px;
     background: var(--ctx-accent-soft);
     color: #1b5fa8;
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     font-weight: 700;
 }
 
@@ -853,6 +853,89 @@ h1, [data-testid="stCaptionContainer"] {
 
 .st-key-result_grid [data-testid="stImage"] img {
     border-radius: 6px;
+}
+
+/* ---- UX 점검 보완 (ui-ux-pro-max 지침) ---- */
+:root {
+    --ctx-focus: #1b5fa8;
+    --ctx-icon-photo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21'/%3E%3C/svg%3E");
+    --ctx-icon-folder: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E");
+    --ctx-icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+
+/* 키보드 포커스는 항상 보이게 */
+.stApp :is(button, a, input, textarea, select, [role="tab"], [role="switch"], [role="checkbox"], [tabindex]):focus-visible {
+    outline: 2px solid var(--ctx-focus) !important;
+    outline-offset: 2px !important;
+}
+
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+
+/* 비활성 기본 버튼: 흰 글씨가 흐린 파랑 위에서 안 읽히던 문제 */
+button[data-testid="stBaseButton-primary"]:disabled,
+button[kind="primary"]:disabled {
+    background-color: #efeeeb;
+    border-color: #e2e1dd;
+}
+
+button[data-testid="stBaseButton-primary"]:disabled p,
+button[kind="primary"]:disabled p {
+    color: var(--ctx-muted);
+}
+
+/* 터치·클릭 영역: 너무 작은 버튼 키우기 */
+.st-key-new_project button,
+.st-key-drive_connection [data-testid="stPopover"] button,
+.st-key-drive_connection button[data-testid="stPopoverButton"] {
+    min-height: 2.5rem;
+}
+
+[class*="st-key-hub_naver_actions_"] button,
+[class*="st-key-row_sit_"] button {
+    min-height: 2.25rem;
+}
+
+[data-testid="stAlert"] {
+    border-radius: 8px;
+    word-break: keep-all;
+}
+
+/* 이모지 대신 쓰는 선 아이콘 */
+.ctx-empty-icon {
+    width: 40px;
+    height: 40px;
+    margin: 0 auto 0.75rem;
+    font-size: 0;
+    background-color: var(--ctx-muted);
+    -webkit-mask: var(--ctx-icon-photo) center / contain no-repeat;
+    mask: var(--ctx-icon-photo) center / contain no-repeat;
+}
+
+.ctx-empty-icon.is-folder {
+    -webkit-mask-image: var(--ctx-icon-folder);
+    mask-image: var(--ctx-icon-folder);
+}
+
+.ctx-loaded-title::before {
+    content: "";
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    margin-right: 0.4em;
+    vertical-align: -0.15em;
+    background-color: var(--ctx-accent);
+    -webkit-mask: var(--ctx-icon-check) center / contain no-repeat;
+    mask: var(--ctx-icon-check) center / contain no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
 </style>
 """

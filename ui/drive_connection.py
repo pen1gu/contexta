@@ -36,7 +36,7 @@ def render_drive_connection() -> None:
     notice = st.session_state.pop(_NOTICE_KEY, None)
     if isinstance(notice, tuple) and len(notice) == 2:
         kind, message = notice
-        st.toast(message, icon="✅" if kind == "success" else "⚠️")
+        st.toast(message, icon=":material/check_circle:" if kind == "success" else ":material/warning:")
     label = _LABELS[connection.status]
     if connection.status is DriveConnectionStatus.CONNECTED and email:
         label = f"{label} · {email}"

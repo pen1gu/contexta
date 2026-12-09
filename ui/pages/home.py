@@ -245,7 +245,7 @@ def _render_loaded_game(draft: Draft, game: LoadedGame) -> None:
     meta = " · ".join((*meta_parts, counts))
     title = escape(game.event_title) if game.event_title else "경기 정보를 불러왔습니다"
     st.markdown(
-        f'<div class="ctx-loaded"><div class="ctx-loaded-title">✓ {title}</div>'
+        f'<div class="ctx-loaded"><div class="ctx-loaded-title">{title}</div>'
         f'<div class="ctx-loaded-meta">{escape(meta)}<br>아래 제목과 날짜에 채웠어요. 필요하면 고쳐 주세요.</div></div>',
         unsafe_allow_html=True,
     )
@@ -308,7 +308,7 @@ def _activity_time(project: Project) -> float:
 def _render_empty() -> None:
     with st.container(key="empty_state"):
         st.markdown(
-            '<div class="ctx-empty"><div class="ctx-empty-icon">📂</div>'
+            '<div class="ctx-empty"><div class="ctx-empty-icon is-folder" role="img" aria-label="프로젝트 없음"></div>'
             '<div class="ctx-empty-title">아직 프로젝트가 없어요</div>'
             '<div class="ctx-empty-text">경기 하나를 프로젝트로 만들면 사진을 상황별로 나누고 '
             "선수별로 찾을 수 있어요.</div></div>",
@@ -355,7 +355,7 @@ def _open_project(project_id: str) -> None:
 
 
 def _render_hub(project: Project) -> None:
-    if st.button("← 프로젝트 목록", key="project_list", type="tertiary"):
+    if st.button("프로젝트 목록", key="project_list", type="tertiary", icon=":material/arrow_back:"):
         st.session_state.pop("active_project_id", None)
         st.session_state.pop("confirm_delete", None)
         _close_naver_form()

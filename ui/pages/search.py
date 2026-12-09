@@ -163,14 +163,14 @@ def _render_naver_album_input(project: Project) -> None:
                 st.session_state[_ALBUM_KEY] = album
                 st.session_state[_SELECTED_PHOTOS_KEY] = []
                 _save_album_to_drive(project, album)
-                st.success(f"✓ {len(album.photos)}장의 사진을 불러왔습니다.")
+                st.success(f"{len(album.photos)}장의 사진을 불러왔습니다.", icon=":material/check_circle:")
                 st.rerun()
             except Exception as error:
                 st.error(f"앨범을 불러오지 못했습니다: {error}")
     
     album = st.session_state.get(_ALBUM_KEY)
     if isinstance(album, Album):
-        st.info(f"✓ 앨범 불러옴: {album.title or album.album_id} ({len(album.photos)}장)")
+        st.info(f"앨범 불러옴: {album.title or album.album_id} ({len(album.photos)}장)", icon=":material/photo_library:")
         _render_album_save_notice(project, album)
         if st.button("앨범 지우기", key=f"clear_album_{project.project_id}", type="secondary"):
             st.session_state.pop(_ALBUM_KEY, None)
@@ -254,7 +254,7 @@ def _render_album_photo_selector(album: Album, player_name: str, project: Projec
             st.image(uploaded, width=120)
         return uploaded
     
-    st.success(f"✓ '{player_name}' 이름이 캡션에 포함된 사진 {len(matched_photos)}장 발견")
+    st.success(f"'{player_name}' 이름이 캡션에 포함된 사진 {len(matched_photos)}장 발견", icon=":material/check_circle:")
     
     selected_photo_ids = st.session_state.get(_SELECTED_PHOTOS_KEY, [])
     if not selected_photo_ids:
@@ -540,15 +540,17 @@ def _render_google_status() -> None:
     connection = inspect_drive_connection()
     if not connection.credentials_file_exists:
         st.warning(
-            "⚠ credentials.json이 프로젝트 루트에 없습니다. "
+            icon=":material/warning:",
+            body="credentials.json이 프로젝트 루트에 없습니다. "
             "Google Cloud에서 Drive API를 활성화하고, OAuth 클라이언트를 데스크톱 앱으로 만든 뒤 "
             "받은 JSON을 루트의 credentials.json으로 저장해 주세요."
         )
     elif connection.status is DriveConnectionStatus.CONNECTED:
-        st.caption("✓ 구글 드라이브 연결됨")
+        st.caption(":material/check_circle: 구글 드라이브 연결됨")
     elif connection.status is DriveConnectionStatus.RECONNECT_NEEDED:
         st.warning(
-            "⚠ 구글 드라이브 다시 연결 필요: 저장된 로그인에 드라이브 전체 권한이 없습니다. "
+            icon=":material/warning:",
+            body="구글 드라이브 다시 연결 필요: 저장된 로그인에 드라이브 전체 권한이 없습니다. "
             "화면 오른쪽 위의 '드라이브 다시 연결 필요'에서 다시 연결해 주세요."
         )
     else:
@@ -606,11 +608,12 @@ def _save_to_person_folder(project: Project, label: str, result: ScanResult, sou
         folder_url = f"https://drive.google.com/drive/folders/{person_folder_id}"
         
         st.success(
-            f"✅ 저장 완료: {created_count}개 바로가기 생성됨"
-            + (f", {skipped_count}개 이미 존재" if skipped_count > 0 else "")
+            f"저장 완료: {created_count}개 바로가기 생성됨"
+            + (f", {skipped_count}개 이미 존재" if skipped_count > 0 else ""),
+            icon=":material/check_circle:",
         )
         st.markdown(
-            f'<div class="ctx-link">📁 <a href="{folder_url}" target="_blank">{escape(project.name)} / {escape(label)}</a></div>',
+            f'<div class="ctx-link">드라이브 폴더 열기: <a href="{folder_url}" target="_blank" rel="noopener noreferrer">{escape(project.name)} / {escape(label)}</a></div>',
             unsafe_allow_html=True,
         )
         

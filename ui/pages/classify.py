@@ -169,7 +169,7 @@ def _render_workspace(project: Project) -> None:
             "하이라이트만 보기",
             value=bool(project.highlight_ids),
             key="classify_only_highlights",
-            help="★ 표시한 경기 상황만 목록에 보여 줍니다.",
+            help="별표(★)로 하이라이트 표시한 경기 상황만 목록에 보여 줍니다.",
         )
     situations = build_situations(
         project, classified_counts(project), only_highlights=only_highlights
@@ -215,7 +215,7 @@ def _render_star(project: Project, situation: Situation) -> None:
         "★" if situation.highlight else "☆",
         key=f"star_{event_id}",
         type="tertiary",
-        help="하이라이트 표시",
+        help="하이라이트 해제" if situation.highlight else "하이라이트로 표시",
     ):
         update_selection(
             project.project_id,
@@ -243,7 +243,7 @@ def _render_photo_panel(project: Project, situation: Situation) -> None:
 def _render_empty_photos(project: Project) -> None:
     with st.container(key="empty_photos"):
         st.markdown(
-            '<div class="ctx-empty"><div class="ctx-empty-icon">🖼️</div>'
+            '<div class="ctx-empty"><div class="ctx-empty-icon is-photo" role="img" aria-label="사진 없음"></div>'
             f'<div class="ctx-empty-title">{"이 상황에 분류된 사진이 없어요" if project.auto_summary else "아직 분류된 사진이 없어요"}</div>'
             '<div class="ctx-empty-text">위의 \'자동 분류\'를 누르면 드라이브 사진을 촬영 시각과 네이버 캡션으로 '
             "상황별로 나눕니다. 분류가 끝나면 이 자리에 사진이 모이고, 크게 보면서 베스트컷을 고를 수 있어요.</div></div>",
@@ -315,7 +315,8 @@ def _render_photo_grid(situation: Situation, photos: tuple[ClassifiedPhoto, ...]
                         args=("selected", photo.file_id),
                     )
                     st.button(
-                        "★ 베스트컷" if photo.file_id in best else "☆ 베스트컷",
+                        "베스트컷",
+                        icon=":material/star:" if photo.file_id in best else ":material/star_outline:",
                         key=f"best_{situation.situation_id}_{index}",
                         type="primary" if photo.file_id in best else "secondary",
                         on_click=_toggle_pick,
@@ -334,8 +335,8 @@ def _large_view(photos: tuple[ClassifiedPhoto, ...]) -> None:
     _show_photo(photo, _thumbnail_sources((photo,)))
     st.caption(f"{index + 1} / {len(photos)} · {photo.name}")
     with st.container(horizontal=True):
-        st.button("← 이전", key="large_prev", on_click=_step_large, args=(-1, len(photos)))
-        st.button("다음 →", key="large_next", on_click=_step_large, args=(1, len(photos)))
+        st.button("이전", key="large_prev", icon=":material/arrow_back:", on_click=_step_large, args=(-1, len(photos)))
+        st.button("다음", key="large_next", icon=":material/arrow_forward:", on_click=_step_large, args=(1, len(photos)))
         st.button(
             "선택됨" if photo.file_id in picks["selected"] else "선택",
             key="large_pick",
@@ -344,7 +345,8 @@ def _large_view(photos: tuple[ClassifiedPhoto, ...]) -> None:
             args=("selected", photo.file_id),
         )
         st.button(
-            "★ 베스트컷" if photo.file_id in picks["best"] else "☆ 베스트컷",
+            "베스트컷",
+            icon=":material/star:" if photo.file_id in picks["best"] else ":material/star_outline:",
             key="large_best",
             type="primary" if photo.file_id in picks["best"] else "secondary",
             on_click=_toggle_pick,
