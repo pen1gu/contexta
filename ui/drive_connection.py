@@ -36,7 +36,7 @@ def render_drive_connection() -> None:
     notice = st.session_state.pop(_NOTICE_KEY, None)
     if isinstance(notice, tuple) and len(notice) == 2:
         kind, message = notice
-        st.toast(message, icon="✅" if kind == "success" else "⚠️")
+        st.toast(message, icon=":material/check_circle:" if kind == "success" else ":material/warning:")
     label = _LABELS[connection.status]
     if connection.status is DriveConnectionStatus.CONNECTED and email:
         label = f"{label} · {email}"
@@ -48,22 +48,15 @@ def render_drive_connection() -> None:
 def _render_popover_body(connection: DriveConnection, email: str | None) -> None:
     if not connection.credentials_file_exists:
         st.warning(
-            "credentials.json이 프로젝트 루트에 없습니다. "
-            "Google Cloud에서 받은 OAuth 클라이언트 JSON을 저장해야 연결할 수 있습니다."
+            "credentials.json 없음"
         )
 
     if connection.status is DriveConnectionStatus.CONNECTED:
         st.markdown(f"**연결됨**{f' · {email}' if email else ''}")
-        st.caption("사진 검색과 인물별 폴더 저장에 이 계정의 구글 드라이브를 사용합니다.")
     elif connection.status is DriveConnectionStatus.RECONNECT_NEEDED:
         st.markdown("**다시 연결 필요**")
-        st.caption(
-            "저장된 로그인에 드라이브 전체 권한이 없습니다. "
-            "'다시 연결'을 누르면 저장된 로그인을 지우고 Google 로그인을 새로 진행합니다."
-        )
     else:
         st.markdown("**연결 안 됨**")
-        st.caption("연결하면 브라우저에서 Google 로그인 창이 열립니다.")
 
     connect_label = (
         "다시 연결"
@@ -128,7 +121,7 @@ def _disconnect() -> None:
     _clear_saved_login()
     st.session_state[_NOTICE_KEY] = (
         "success",
-        "구글 드라이브 연결을 해제했습니다. 다른 계정으로 연결하려면 '구글 드라이브 연결'을 눌러 주세요.",
+        "구글 드라이브 연결을 해제했습니다.",
     )
     st.rerun()
 

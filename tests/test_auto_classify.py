@@ -141,7 +141,7 @@ def test_classify_files_직접_촬영과_네이버를_따로_분류하고_미분
         "가까운 경기 상황 없음": 1,
         "캡션에 상황 단서 없음": 1,
     }
-    assert "6장 중 2장 분류" in summary_text(summary)
+    assert summary_text(summary) == "분류 2 · 미분류 4"
 
 
 def test_classify_files_킥오프가_없으면_직접_촬영은_미분류(tmp_path):
@@ -167,3 +167,36 @@ def test_자동_분류_결과를_저장하면_배지_수와_사진_목록에_나
     again = save_auto_classification(created.project_id, (AutoPhoto("f3", "c.jpg", "u3", (GOAL_ID,)),), "새 요약", path=path)
     assert classified_counts(again) == {GOAL_ID: 1}
     assert again.auto_summary == "새 요약"
+
+
+class _FakeBatch:
+    def __init__(self, callback):
+        self.callback = callback
+        self.items = []
+
+    def add(self, request, request_id):
+        self.items.append((request, request_id))
+
+    def execute(self):
+        for request, request_id in self.items:
+            self.callback(request_id, request, None)
+
+
+class _FakeFiles:
+    def get(self, fileId, fields, supportsAllDrives):
+        return {"thumbnailLink": f"https://x/{fileId}=s220"} if fileId != "gone" else {}
+
+
+class _FakeService:
+    def files(self):
+        return _FakeFiles()
+
+    def new_batch_http_request(self, callback):
+        return _FakeBatch(callback)
+
+
+def test_fresh_thumbnail_urls_새_링크를_받고_크기를_바꾼다():
+    from contexta.drive import fresh_thumbnail_urls
+
+    urls = fresh_thumbnail_urls(_FakeService(), ["a", "gone", "b"])
+    assert urls == {"a": "https://x/a=s400", "b": "https://x/b=s400"}

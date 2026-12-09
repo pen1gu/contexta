@@ -11,6 +11,7 @@ from pathlib import Path
 from contexta.auth import access_token as current_access_token
 from contexta.auth import refresh_access_token
 from contexta.drive import TokenExpiredError, download_thumbnails, list_image_files, list_image_files_in_tree
+from contexta.thumbnail_cache import read_thumbnail, write_thumbnail
 from contexta.face import ReferenceFace, cosine_threshold, extract_embeddings, matches_target
 
 logger = logging.getLogger(__name__)
@@ -334,6 +335,25 @@ def _fill_match_thumbnails(state: _ScanState, credentials) -> None:
 def _download_batch(credentials, items: list[tuple[str, str]]) -> dict[str, bytes | BaseException]:
     if not items:
         return {}
+    cached: dict[str, bytes | BaseException] = {}
+    remote: list[tuple[str, str]] = []
+    for key, url in items:
+        data = read_thumbnail(key)
+        if data:
+            cached[key] = data
+        else:
+            remote.append((key, url))
+    if not remote:
+        return cached
+    downloaded = _download_remote(credentials, remote)
+    for key, payload in downloaded.items():
+        if isinstance(payload, bytes) and payload:
+            write_thumbnail(key, payload)
+    downloaded.update(cached)
+    return downloaded
+
+
+def _download_remote(credentials, items: list[tuple[str, str]]) -> dict[str, bytes | BaseException]:
     token = current_access_token(credentials)
     downloaded = download_thumbnails(items, token)
     expired = [

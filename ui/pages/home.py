@@ -51,7 +51,7 @@ _NAVER_FORM_KEY = "hub_naver_form"
 _NAVER_ERROR_KEY = "hub_naver_error"
 _NAVER_INPUT_KEY = "hub_naver_input"
 _PHOTO_RESULT_KEY = "hub_naver_photo_result"
-_DRIVE_CONNECT_HINT = "구글 드라이브가 연결되어 있지 않습니다. 오른쪽 위 '구글 드라이브 연결' 버튼으로 먼저 연결해 주세요."
+_DRIVE_CONNECT_HINT = "구글 드라이브 연결 안 됨"
 
 
 def bind_targets(targets: dict[str, object]) -> None:
@@ -146,7 +146,6 @@ def _stepper_html(step: int) -> str:
 
 
 def _step_name(draft: Draft) -> None:
-    st.markdown('<div class="ctx-help">경기나 행사를 구분할 이름을 정해 주세요.</div>', unsafe_allow_html=True)
     draft.name = st.text_input(
         "프로젝트 이름",
         value=draft.name,
@@ -157,11 +156,6 @@ def _step_name(draft: Draft) -> None:
 
 
 def _step_event(draft: Draft) -> None:
-    st.markdown(
-        '<div class="ctx-help">네이버 스포츠 경기 링크를 붙이면 제목과 날짜, 선수 명단을 채워 줍니다. '
-        "링크가 없으면 직접 입력하거나 비워 두고 건너뛰어도 됩니다.</div>",
-        unsafe_allow_html=True,
-    )
     link_column, fetch_column = st.columns([5, 1], vertical_alignment="bottom")
     with link_column:
         draft.naver_input = st.text_input(
@@ -200,7 +194,6 @@ def _step_event(draft: Draft) -> None:
             format="YYYY-MM-DD",
         )
         draft.event_date = picked.isoformat() if picked is not None else ""
-    st.markdown('<div class="ctx-help" style="margin-top:0.5rem">사진이 들어 있는 구글 드라이브 폴더가 있으면 함께 연결해 두세요. 사진 검색의 기본 폴더가 됩니다.</div>', unsafe_allow_html=True)
     draft.folder_input = st.text_input(
         "구글 드라이브 폴더 (선택)",
         value=draft.folder_input,
@@ -224,10 +217,6 @@ def _load_naver(draft: Draft) -> None:
         st.session_state.pop("draft_game", None)
         draft.naver_url = ""
         st.error(str(error))
-        st.caption(
-            f"링크는 이런 모양이어야 합니다: {NAVER_URL_EXAMPLE} "
-            "링크가 맞는데도 안 되면 아래에 직접 입력하거나 건너뛰어 주세요."
-        )
         return
     st.session_state.draft_game = game
     draft.naver_url = url
@@ -245,8 +234,8 @@ def _render_loaded_game(draft: Draft, game: LoadedGame) -> None:
     meta = " · ".join((*meta_parts, counts))
     title = escape(game.event_title) if game.event_title else "경기 정보를 불러왔습니다"
     st.markdown(
-        f'<div class="ctx-loaded"><div class="ctx-loaded-title">✓ {title}</div>'
-        f'<div class="ctx-loaded-meta">{escape(meta)}<br>아래 제목과 날짜에 채웠어요. 필요하면 고쳐 주세요.</div></div>',
+        f'<div class="ctx-loaded"><div class="ctx-loaded-title">{title}</div>'
+        f'<div class="ctx-loaded-meta">{escape(meta)}</div></div>',
         unsafe_allow_html=True,
     )
     if st.button("불러온 경기 지우기", key="naver_clear", type="tertiary"):
@@ -283,17 +272,10 @@ def _commit_create(draft: Draft) -> None:
 
 def _render_list() -> None:
     projects = load_projects()
-    with st.container(horizontal=True, vertical_alignment="center", key="home_header"):
-        st.markdown(_WORDMARK, unsafe_allow_html=True)
-        if st.button("새 프로젝트", key="new_project", type="primary"):
-            _start_create()
+    st.title("프로젝트")
     if not projects:
         _render_empty()
         return
-    st.markdown(
-        f'<div class="ctx-section">프로젝트 <span>{len(projects)}</span></div>',
-        unsafe_allow_html=True,
-    )
     ordered = sorted(projects, key=_activity_time, reverse=True)
     with st.container(key="project_grid"):
         for project in ordered:
@@ -308,10 +290,9 @@ def _activity_time(project: Project) -> float:
 def _render_empty() -> None:
     with st.container(key="empty_state"):
         st.markdown(
-            '<div class="ctx-empty"><div class="ctx-empty-icon">📂</div>'
+            '<div class="ctx-empty"><div class="ctx-empty-icon is-folder" role="img" aria-label="프로젝트 없음"></div>'
             '<div class="ctx-empty-title">아직 프로젝트가 없어요</div>'
-            '<div class="ctx-empty-text">경기 하나를 프로젝트로 만들면 사진을 상황별로 나누고 '
-            "선수별로 찾을 수 있어요.</div></div>",
+            "</div>",
             unsafe_allow_html=True,
         )
         if st.button("첫 프로젝트 만들기", key="new_project_empty", type="primary"):
@@ -355,67 +336,61 @@ def _open_project(project_id: str) -> None:
 
 
 def _render_hub(project: Project) -> None:
-    if st.button("← 프로젝트 목록", key="project_list", type="tertiary"):
-        st.session_state.pop("active_project_id", None)
-        st.session_state.pop("confirm_delete", None)
-        _close_naver_form()
-        st.rerun()
     flash = st.session_state.pop("flash", None)
     if isinstance(flash, str):
         st.warning(flash)
     st.title(project.name)
-    st.markdown(
-        f'<div class="ctx-hub-chips"><span class="ctx-chip">{escape(_sport_name(project.sport_id))}</span>'
-        f"<span>{escape(project.event_title) if project.event_title else _NO_EVENT}</span></div>",
-        unsafe_allow_html=True,
-    )
-    with st.container(border=True, key="card_hub_info"):
+    subtitle = _game_subtitle(project)
+    if subtitle:
+        st.markdown(f'<div class="ctx-subtitle">{subtitle}</div>', unsafe_allow_html=True)
+    with st.container(key="hub_props"):
         _render_info(project)
-        _render_naver_form(project)
+    _render_entries()
+    _render_naver_form(project)
     _render_photo_import(project)
-    st.markdown('<div class="ctx-section">작업</div>', unsafe_allow_html=True)
-    with st.container(key="task_grid"):
-        _render_task_card(
-            "classify",
-            "사진 분류",
-            "경기 타임라인과 선수 명단에서 하이라이트와 인원을 골라, 사진을 나눌 기준을 만듭니다.",
-            "사진 분류 열기",
-        )
-        _render_task_card(
-            "search",
-            "사진 검색",
-            "기준 사진 한 장으로 드라이브 폴더에서 같은 사람이 나온 사진을 찾습니다.",
-            "사진 검색 열기",
-        )
     st.divider()
     _render_delete(project)
 
 
+def _game_subtitle(project: Project) -> str:
+    parts = []
+    if project.event_title:
+        parts.append(escape(project.event_title))
+    day = date_label(project.event_date)
+    if project.event_date and day and day != "—":
+        parts.append(escape(day))
+    return " · ".join(parts)
+
+
+def _render_entries() -> None:
+    classify = _targets.get("classify")
+    search = _targets.get("search")
+    if classify is None or search is None:
+        return
+    with st.container(key="hub_entries"):
+        left, right = st.columns(2, gap="medium")
+        with left:
+            st.page_link(classify, label="사진 분류", width="stretch")
+        with right:
+            st.page_link(search, label="사진 검색", width="stretch")
+
+
 def _render_info(project: Project) -> None:
-    items = (
+    rows = (
         ("종목", escape(_sport_name(project.sport_id))),
         ("경기", escape(project.event_title or _NO_EVENT)),
         ("경기일", date_label(project.event_date)),
         ("만든 날짜", date_label(project.created_at)),
         ("마지막 작업", escape(relative_label(project.updated_at or project.created_at))),
         ("사진 폴더", _folder_html(project)),
+        ("네이버 경기", _naver_html(project)),
     )
-    with st.container(key="hub_info_grid"):
-        columns = st.columns(len(items) + 1)
-        for column, (label, value) in zip(columns, items):
-            with column:
-                st.markdown(_info_item_html(label, value), unsafe_allow_html=True)
-        with columns[-1]:
-            st.markdown(_info_item_html("네이버 경기", _naver_html(project)), unsafe_allow_html=True)
-            _render_naver_actions(project)
-
-
-def _info_item_html(label: str, value: str) -> str:
-    return (
-        '<div class="ctx-info-item">'
-        f'<span class="ctx-info-label">{label}</span>'
-        f'<span class="ctx-info-value">{value}</span></div>'
-    )
+    for index, (label, value) in enumerate(rows):
+        with st.container(horizontal=True, vertical_alignment="center", key=f"prop_{index}"):
+            st.markdown(f'<span class="ctx-prop-label">{label}</span>', unsafe_allow_html=True)
+            st.markdown(f'<span class="ctx-prop-value">{value}</span>', unsafe_allow_html=True)
+            if label == "네이버 경기":
+                _render_naver_actions(project)
 
 
 def _render_naver_actions(project: Project) -> None:
@@ -436,7 +411,7 @@ def _render_naver_actions(project: Project) -> None:
             _close_naver_form()
             st.session_state.hub_notice = (
                 "success",
-                "네이버 경기 연결을 해제했습니다. 불러온 타임라인과 명단은 그대로 두었습니다.",
+                "네이버 경기 연결을 해제했습니다.",
             )
             st.rerun()
 
@@ -481,10 +456,6 @@ def _render_naver_form_fields(project: Project) -> None:
     error = st.session_state.get(_NAVER_ERROR_KEY)
     if isinstance(error, str) and error:
         st.error(error)
-        st.caption(
-            f"링크는 이런 모양이어야 합니다: {NAVER_URL_EXAMPLE} "
-            "링크가 맞는데도 안 되면 잠시 뒤 다시 시도해 주세요."
-        )
 
 
 def _open_naver_form(project_id: str) -> None:
@@ -540,14 +511,12 @@ def _render_photo_import(project: Project) -> None:
         return
     with st.container(border=True, key="card_naver_photos"):
         st.markdown(
-            '<div class="ctx-task-title">네이버 스포츠 사진</div>'
-            '<div class="ctx-task-text">연결한 경기의 네이버 포토 앨범을 찾아 사진을 내 드라이브 사진 폴더 안의 '
-            f'"{IMPORT_FOLDER_NAME}" 폴더에 넣습니다. 이미 넣은 사진은 건너뜁니다.</div>',
+            '<div class="ctx-task-title">네이버 스포츠 사진</div>',
             unsafe_allow_html=True,
         )
         connected = inspect_drive_connection().status is DriveConnectionStatus.CONNECTED
         if not project.source_folder_id:
-            st.caption("사진 폴더가 없습니다. 사진 검색 화면에서 드라이브 폴더를 연결한 뒤 다시 와 주세요.")
+            st.caption("사진 폴더 없음")
         elif not connected:
             st.caption(_DRIVE_CONNECT_HINT)
         can_run = bool(project.source_folder_id) and connected
@@ -596,9 +565,9 @@ def _run_photo_import(project: Project) -> None:
 def _photo_result_text(album_title: str, result: ImportResult) -> str:
     text = f"'{album_title}' 사진 {result.uploaded}장을 올렸습니다."
     if result.skipped:
-        text += f" 이미 있던 {result.skipped}장은 건너뛰었습니다."
+        text += f" 이미 있던 {result.skipped}장은 그대로입니다."
     if result.failed:
-        text += f" {len(result.failed)}장은 올리지 못했습니다. 다시 누르면 못 올린 사진만 다시 시도합니다."
+        text += f" {len(result.failed)}장은 올리지 못했습니다."
     return text
 
 
@@ -653,16 +622,6 @@ def _naver_html(project: Project) -> str:
     )
 
 
-def _render_task_card(page_key: str, title: str, description: str, button_label: str) -> None:
-    with st.container(border=True, key=f"card_task_{page_key}"):
-        st.markdown(
-            f'<div class="ctx-task-title">{title}</div><div class="ctx-task-text">{description}</div>',
-            unsafe_allow_html=True,
-        )
-        if st.button(button_label, key=f"open_{page_key}", type="tertiary"):
-            _open_page(page_key)
-
-
 def _render_delete(project: Project) -> None:
     if st.session_state.get("confirm_delete") is True:
         st.warning(f'"{project.name}" 프로젝트를 삭제하시겠습니까?')
@@ -680,14 +639,6 @@ def _render_delete(project: Project) -> None:
     if st.button("프로젝트 삭제", key="delete_project", type="tertiary"):
         st.session_state.confirm_delete = True
         st.rerun()
-
-
-def _open_page(page_key: str) -> None:
-    target = _targets.get(page_key)
-    if target is None:
-        st.error("이동할 화면을 찾지 못했습니다.")
-        return
-    st.switch_page(target)
 
 
 def _sport_name(sport_id: str) -> str:

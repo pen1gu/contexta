@@ -207,6 +207,28 @@ def download_thumbnail(
     raise ThumbnailDownloadError("썸네일 다운로드에 실패했습니다.")
 
 
+def fresh_thumbnail_urls(service, file_ids: list[str], *, size: int = 400) -> dict[str, str]:
+    """저장해 둔 썸네일 링크는 몇 시간 뒤 만료되므로, 파일 ID로 새 링크를 한꺼번에 받는다."""
+    urls: dict[str, str] = {}
+
+    def collect(request_id, response, exception):
+        if exception is not None or not isinstance(response, dict):
+            return
+        link = response.get("thumbnailLink")
+        if isinstance(link, str) and link:
+            urls[request_id] = re.sub(r"=s\d+$", f"=s{size}", link)
+
+    for start in range(0, len(file_ids), 100):
+        batch = service.new_batch_http_request(callback=collect)
+        for file_id in file_ids[start : start + 100]:
+            batch.add(
+                service.files().get(fileId=file_id, fields="thumbnailLink", supportsAllDrives=True),
+                request_id=file_id,
+            )
+        batch.execute()
+    return urls
+
+
 def download_thumbnails(
     items: list[tuple[str, str]],
     access_token: str,
