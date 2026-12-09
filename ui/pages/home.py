@@ -272,17 +272,10 @@ def _commit_create(draft: Draft) -> None:
 
 def _render_list() -> None:
     projects = load_projects()
-    with st.container(horizontal=True, vertical_alignment="center", key="home_header"):
-        st.markdown(_WORDMARK, unsafe_allow_html=True)
-        if st.button("새 프로젝트", key="new_project", type="primary"):
-            _start_create()
+    st.title("프로젝트")
     if not projects:
         _render_empty()
         return
-    st.markdown(
-        f'<div class="ctx-section">프로젝트 <span>{len(projects)}</span></div>',
-        unsafe_allow_html=True,
-    )
     ordered = sorted(projects, key=_activity_time, reverse=True)
     with st.container(key="project_grid"):
         for project in ordered:
@@ -343,67 +336,34 @@ def _open_project(project_id: str) -> None:
 
 
 def _render_hub(project: Project) -> None:
-    if st.button("프로젝트 목록", key="project_list", type="tertiary", icon=":material/arrow_back:"):
-        st.session_state.pop("active_project_id", None)
-        st.session_state.pop("confirm_delete", None)
-        _close_naver_form()
-        st.rerun()
     flash = st.session_state.pop("flash", None)
     if isinstance(flash, str):
         st.warning(flash)
     st.title(project.name)
-    st.markdown(
-        f'<div class="ctx-hub-chips"><span class="ctx-chip">{escape(_sport_name(project.sport_id))}</span>'
-        f"<span>{escape(project.event_title) if project.event_title else _NO_EVENT}</span></div>",
-        unsafe_allow_html=True,
-    )
-    with st.container(border=True, key="card_hub_info"):
+    with st.container(key="hub_props"):
         _render_info(project)
-        _render_naver_form(project)
+    _render_naver_form(project)
     _render_photo_import(project)
-    st.markdown('<div class="ctx-section">작업</div>', unsafe_allow_html=True)
-    with st.container(key="task_grid"):
-        _render_task_card(
-            "classify",
-            "사진 분류",
-            "",
-            "사진 분류 열기",
-        )
-        _render_task_card(
-            "search",
-            "사진 검색",
-            "",
-            "사진 검색 열기",
-        )
     st.divider()
     _render_delete(project)
 
 
 def _render_info(project: Project) -> None:
-    items = (
+    rows = (
         ("종목", escape(_sport_name(project.sport_id))),
         ("경기", escape(project.event_title or _NO_EVENT)),
         ("경기일", date_label(project.event_date)),
         ("만든 날짜", date_label(project.created_at)),
         ("마지막 작업", escape(relative_label(project.updated_at or project.created_at))),
         ("사진 폴더", _folder_html(project)),
+        ("네이버 경기", _naver_html(project)),
     )
-    with st.container(key="hub_info_grid"):
-        columns = st.columns(len(items) + 1)
-        for column, (label, value) in zip(columns, items):
-            with column:
-                st.markdown(_info_item_html(label, value), unsafe_allow_html=True)
-        with columns[-1]:
-            st.markdown(_info_item_html("네이버 경기", _naver_html(project)), unsafe_allow_html=True)
-            _render_naver_actions(project)
-
-
-def _info_item_html(label: str, value: str) -> str:
-    return (
-        '<div class="ctx-info-item">'
-        f'<span class="ctx-info-label">{label}</span>'
-        f'<span class="ctx-info-value">{value}</span></div>'
-    )
+    for index, (label, value) in enumerate(rows):
+        with st.container(horizontal=True, vertical_alignment="center", key=f"prop_{index}"):
+            st.markdown(f'<span class="ctx-prop-label">{label}</span>', unsafe_allow_html=True)
+            st.markdown(f'<span class="ctx-prop-value">{value}</span>', unsafe_allow_html=True)
+            if label == "네이버 경기":
+                _render_naver_actions(project)
 
 
 def _render_naver_actions(project: Project) -> None:
@@ -635,16 +595,6 @@ def _naver_html(project: Project) -> str:
     )
 
 
-def _render_task_card(page_key: str, title: str, description: str, button_label: str) -> None:
-    with st.container(border=True, key=f"card_task_{page_key}"):
-        st.markdown(
-            f'<div class="ctx-task-title">{title}</div>',
-            unsafe_allow_html=True,
-        )
-        if st.button(button_label, key=f"open_{page_key}", type="tertiary"):
-            _open_page(page_key)
-
-
 def _render_delete(project: Project) -> None:
     if st.session_state.get("confirm_delete") is True:
         st.warning(f'"{project.name}" 프로젝트를 삭제하시겠습니까?')
@@ -662,14 +612,6 @@ def _render_delete(project: Project) -> None:
     if st.button("프로젝트 삭제", key="delete_project", type="tertiary"):
         st.session_state.confirm_delete = True
         st.rerun()
-
-
-def _open_page(page_key: str) -> None:
-    target = _targets.get(page_key)
-    if target is None:
-        st.error("이동할 화면을 찾지 못했습니다.")
-        return
-    st.switch_page(target)
 
 
 def _sport_name(sport_id: str) -> str:

@@ -5,6 +5,16 @@ backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f7f7f5"
 textColor = "#37352f"
 font = "sans serif"
-borderColor = "#e7e7e4"
+borderColor = "#ebebe8"
 linkColor = "#1b5fa8"
 baseRadius = "6px"
+dataframeBorderColor = "#ebebe8"
+dataframeHeaderBackgroundColor = "#f7f7f5"
+
+[theme.sidebar]
+backgroundColor = "#f7f7f5"
+secondaryBackgroundColor = "#efefed"
+borderColor = "#ebebe8"
+
+[client]
+toolbarMode = "minimal"

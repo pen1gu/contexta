@@ -26,7 +26,6 @@ from contexta.drive import find_or_create_folder, create_shortcuts_to_folder
 from contexta.face import ImageDecodeError, NoFaceError, extract_reference, prepare_models
 from contexta.scan import MatchThumbnail, ScanResult, scan_folder
 
-from ui.mock_data import find_sport
 from ui.naver_album import Album, AlbumPhoto, album_id_from_url, find_photos_by_player_name, load_album
 from ui.naver_photo_import import IMPORT_FOLDER_NAME, ImportResult, import_album_photos
 from ui.projects import Project, find_project, update_source_folder
@@ -48,10 +47,8 @@ def render() -> None:
     if project is None:
         _go_home()
         return
+    st.markdown('<span class="ctx-wide"></span>', unsafe_allow_html=True)
     st.title("사진 검색")
-    sport = find_sport(project.sport_id)
-    sport_name = sport.name if sport is not None else "종목을 찾지 못했습니다."
-    st.caption(f"{project.name} · {sport_name}")
     _render_google_status()
     label, uploaded, folder_input, save_folder, include_subfolders = _render_form(project)
     error = search_error(label, uploaded is not None, folder_input)

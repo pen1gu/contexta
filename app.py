@@ -13,6 +13,7 @@ from ui.pages.home import bind_targets, render as render_home
 from ui.pages.search import render as render_search
 from ui.drive_connection import render_drive_connection
 from ui.routing import bind_home_page
+from ui.sidebar import render_sidebar
 from ui.theme import inject_theme
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
@@ -43,13 +44,15 @@ _load_dotenv(Path(__file__).resolve().parent / ".env")
 st.set_page_config(
     page_title="Contexta",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 inject_theme()
 
 home_page = st.Page(render_home, title="홈", url_path="home", default=True)
 bind_home_page(home_page)
 pages = [home_page]
+classify_page = None
+search_page = None
 active_project_id = st.session_state.get("active_project_id")
 if isinstance(active_project_id, str):
     classify_page = st.Page(render_classify, title="사진 분류", url_path="classify")
@@ -67,5 +70,6 @@ else:
 
 render_drive_connection()
 
-navigation = st.navigation(pages, position="top")
+navigation = st.navigation(pages, position="hidden")
+render_sidebar(home_page, classify_page, search_page, navigation.url_path)
 navigation.run()

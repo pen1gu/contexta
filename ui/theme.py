@@ -7,7 +7,7 @@ import streamlit as st
 
 _THEME_STYLE = """
 <style>
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
 
 :root {
     --ctx-bg: #ffffff;
@@ -936,6 +936,365 @@ button[kind="primary"]:disabled p {
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
     }
+}
+
+/* ---- Notion 스타일 ---- */
+:root {
+    --ctx-bg-soft: #f7f7f5;
+    --ctx-hover: #efefed;
+    --ctx-active: #e8e8e5;
+    --ctx-border: #ebebe8;
+    --ctx-font: "Pretendard Variable", Pretendard, Inter, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+}
+
+[data-testid="stHeader"],
+[data-testid="stAppHeader"] {
+    background: transparent !important;
+    border-bottom: none !important;
+}
+
+[data-testid="stMainBlockContainer"],
+.stMainBlockContainer {
+    max-width: 900px !important;
+    padding: 4rem 2.5rem 6rem !important;
+}
+
+.stMainBlockContainer:has(.ctx-wide) {
+    max-width: 1240px !important;
+}
+
+h1, [data-testid="stHeading"] h1 {
+    font-size: 2.375rem !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.02em !important;
+    padding: 0 0 0.75rem !important;
+}
+
+/* 사이드바 */
+[data-testid="stSidebar"] {
+    background: var(--ctx-bg-soft) !important;
+    border-right: 1px solid var(--ctx-border);
+}
+
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"],
+[data-testid="stSidebar"] [data-testid="stSidebarContent"] > div {
+    padding-top: 0.5rem;
+}
+
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: 0.125rem;
+}
+
+.ctx-side-brand {
+    padding: 0.5rem 0.5rem 0.75rem;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ctx-text);
+}
+
+.ctx-side-label {
+    padding: 0.5rem 0.5rem 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ctx-muted);
+}
+
+[class*="st-key-side_proj_"] button,
+.st-key-side_new_project button {
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 0 0.5rem !important;
+    justify-content: flex-start !important;
+    border: none !important;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ctx-text) !important;
+}
+
+[class*="st-key-side_proj_"] button p,
+.st-key-side_new_project button p {
+    width: 100%;
+    text-align: left;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--ctx-text) !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.st-key-side_new_project button p {
+    color: var(--ctx-muted) !important;
+    font-weight: 400;
+}
+
+[class*="st-key-side_proj_"] button:hover:not(:disabled),
+.st-key-side_new_project button:hover:not(:disabled) {
+    background: var(--ctx-hover) !important;
+    color: var(--ctx-text) !important;
+}
+
+[class*="st-key-side_proj_on_"] button {
+    background: var(--ctx-active) !important;
+}
+
+[class*="st-key-side_proj_on_"] button p,
+[class*="st-key-side_proj_cur_"] button p {
+    font-weight: 600;
+}
+
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {
+    min-height: 2.25rem;
+    padding: 0 0.5rem 0 1.5rem;
+    border-radius: 6px;
+    color: var(--ctx-muted);
+    text-decoration: none;
+}
+
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p {
+    font-size: 0.875rem;
+    color: inherit;
+}
+
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {
+    background: var(--ctx-hover);
+    color: var(--ctx-text);
+}
+
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] {
+    background: var(--ctx-active);
+    color: var(--ctx-text);
+    font-weight: 600;
+}
+
+/* 버튼: 기본은 조용하게 */
+button[data-testid="stBaseButton-secondary"],
+button[kind="secondary"] {
+    background: transparent;
+    border: 1px solid var(--ctx-border);
+    color: var(--ctx-text);
+}
+
+button[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+button[kind="secondary"]:hover:not(:disabled) {
+    background: var(--ctx-hover);
+    border-color: var(--ctx-border);
+}
+
+button[data-testid="stBaseButton-tertiary"]:hover:not(:disabled),
+button[kind="tertiary"]:hover:not(:disabled) {
+    background: var(--ctx-hover);
+    color: var(--ctx-text);
+}
+
+/* 프로젝트 속성 행 */
+.st-key-hub_props {
+    gap: 0 !important;
+    margin: 0.25rem 0 1.5rem;
+}
+
+[class*="st-key-prop_"] {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 0.5rem !important;
+    min-height: 2.5rem;
+    margin: 0 -0.5rem;
+    padding: 0 0.5rem;
+    border-radius: 6px;
+}
+
+[class*="st-key-prop_"]:hover {
+    background: var(--ctx-bg-soft);
+}
+
+[class*="st-key-prop_"] > :first-child {
+    flex: 0 0 140px;
+    width: 140px;
+}
+
+[class*="st-key-prop_"] [data-testid="stMarkdownContainer"] p {
+    margin: 0;
+}
+
+.ctx-prop-label {
+    font-size: 0.875rem;
+    color: var(--ctx-muted);
+}
+
+.ctx-prop-value {
+    font-size: 0.9375rem;
+    color: var(--ctx-text);
+    overflow-wrap: anywhere;
+}
+
+[class*="st-key-hub_naver_actions_"] {
+    margin: 0 !important;
+}
+
+[class*="st-key-hub_naver_actions_"] button {
+    min-height: 2rem;
+    padding: 0 0.5rem !important;
+    border-radius: 6px;
+    font-size: 0.8125rem;
+    color: var(--ctx-muted);
+}
+
+/* 프로젝트 목록, 사진 카드: 갤러리 카드 */
+[class*="st-key-card_project_"],
+[class*="st-key-card_photo_"],
+.st-key-card_hub_info {
+    border: 1px solid var(--ctx-border) !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    transition: box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+[class*="st-key-card_project_"]:hover,
+[class*="st-key-card_photo_"]:hover {
+    box-shadow: 0 2px 10px rgba(15, 15, 15, 0.08) !important;
+    background-color: var(--ctx-bg) !important;
+}
+
+[class*="st-key-card_project_"] button,
+[class*="st-key-card_project_"] button p {
+    color: var(--ctx-muted) !important;
+    font-size: 0.8125rem;
+}
+
+.ctx-chip {
+    background: var(--ctx-hover);
+    color: var(--ctx-text);
+    border-radius: 4px;
+}
+
+.st-key-project_grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.st-key-photo_grid {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 1rem !important;
+}
+
+[class*="st-key-card_photo_"] {
+    padding: 0 !important;
+    overflow: hidden;
+    gap: 0.5rem !important;
+}
+
+[class*="st-key-card_photo_"] [data-testid="stImage"] img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 0;
+}
+
+[class*="st-key-card_photo_"] > [data-testid="stElementContainer"]:not(:first-child) {
+    padding: 0 0.75rem;
+}
+
+[class*="st-key-card_photo_"] > [data-testid="stElementContainer"]:last-child {
+    padding-bottom: 0.5rem;
+}
+
+[class*="st-key-card_photo_"] [data-testid="stCaptionContainer"] {
+    font-size: 0.8125rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+[class*="st-key-card_photo_"] button {
+    min-height: 2rem;
+    padding: 0 0.5rem;
+    font-size: 0.8125rem;
+}
+
+[class*="st-key-card_photo_"] button[kind="primary"],
+[role="dialog"] button[kind="primary"] {
+    background: var(--ctx-accent-soft);
+    border-color: var(--ctx-accent-soft);
+    color: #1b5fa8;
+}
+
+[class*="st-key-card_photo_"] button[kind="primary"] p,
+[role="dialog"] button[kind="primary"] p {
+    color: #1b5fa8;
+}
+
+/* 표 */
+[data-testid="stDataFrame"],
+[data-testid="stDataEditor"] {
+    border: 1px solid var(--ctx-border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+/* 단계 표시와 칩은 회색 톤으로 */
+.ctx-step.is-active .ctx-step-n {
+    background: var(--ctx-text);
+    border-color: var(--ctx-text);
+}
+
+.ctx-step.is-done .ctx-step-n,
+.ctx-field-n {
+    background: var(--ctx-hover);
+    border-color: var(--ctx-hover);
+    color: var(--ctx-text);
+}
+
+[class*="st-key-row_sit_on_"],
+[class*="st-key-row_sit_on_"]:hover {
+    background: var(--ctx-active);
+}
+
+.st-key-drive_connection [data-testid="stPopover"] button,
+.st-key-drive_connection button[data-testid="stPopoverButton"] {
+    border-color: var(--ctx-border);
+    border-radius: 6px;
+}
+/* 사이드바 보정 */
+[class*="st-key-side_proj_"] button > div,
+.st-key-side_new_project button > div,
+[class*="st-key-side_proj_"] [data-testid="stMarkdownContainer"],
+.st-key-side_new_project [data-testid="stMarkdownContainer"] {
+    width: 100%;
+    justify-content: flex-start !important;
+    text-align: left !important;
+}
+
+.ctx-side-brand,
+.ctx-side-label {
+    display: block;
+    line-height: 1.5;
+}
+
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
+    margin: 0;
+}
+
+.ctx-prop-value {
+    font-weight: 400;
+}
+
+[class*="st-key-hub_naver_actions_"] {
+    align-items: center !important;
+}
+
+[class*="st-key-hub_naver_actions_"] > * {
+    margin: 0 !important;
+    align-self: center !important;
+}
+[class*="st-key-prop_"] > [data-testid="stLayoutWrapper"] {
+    width: auto !important;
+    flex: 0 0 auto;
+    align-self: center;
+}
+
+[class*="st-key-card_photo_"] > [data-testid="stLayoutWrapper"] {
+    padding: 0 0.75rem;
 }
 </style>
 """

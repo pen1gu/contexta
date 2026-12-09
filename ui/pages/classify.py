@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from html import escape
 
 import pandas as pd
@@ -14,7 +15,7 @@ from contexta.auth import (
     InsufficientScopeError,
     access_token,
 )
-from contexta.drive import download_thumbnails
+from contexta.drive import download_thumbnails, fresh_thumbnail_urls
 from ui.auto_classify import auto_classify_project, parse_clock_time, summary_text
 from ui.drive_connection import saved_drive_session
 from ui.naver_photo_import import load_game_summary
@@ -29,7 +30,6 @@ from ui.classify_model import (
     photos_for,
     toggle_member,
 )
-from ui.mock_data import find_sport
 from ui.naver_sports import load_game, roster_people
 from ui.projects import (
     Project,
@@ -58,10 +58,8 @@ def render() -> None:
     if project is None:
         _go_home()
         return
+    st.markdown('<span class="ctx-wide"></span>', unsafe_allow_html=True)
     st.title("사진 분류")
-    sport = find_sport(project.sport_id)
-    sport_name = sport.name if sport is not None else "종목을 찾지 못했습니다."
-    st.caption(f"{project.name} · {sport_name}")
     photos_tab, roster_tab = st.tabs(["상황별 사진", "선수 명단"])
     with photos_tab:
         _render_workspace(project)
@@ -128,11 +126,12 @@ def _run_auto_classify(project: Project) -> None:
 def _thumbnail_sources(photos: tuple[ClassifiedPhoto, ...]) -> dict[str, bytes]:
     """비공개 파일의 썸네일은 로그인으로만 받을 수 있어서, 저장된 로그인으로 받아 세션에 둔다."""
     cache = st.session_state.setdefault(_THUMBS_KEY, {})
-    missing = [(photo.file_id, photo.thumbnail_url) for photo in photos if photo.file_id not in cache and photo.thumbnail_url]
+    missing = [photo.file_id for photo in photos if photo.file_id not in cache]
     if missing:
         try:
-            _, credentials = saved_drive_session()
-            downloaded = download_thumbnails(missing, access_token(credentials))
+            service, credentials = saved_drive_session()
+            links = fresh_thumbnail_urls(service, missing)
+            downloaded = download_thumbnails(list(links.items()), access_token(credentials))
         except Exception:
             logger.exception("썸네일을 받지 못했습니다.")
             downloaded = {}
@@ -140,6 +139,11 @@ def _thumbnail_sources(photos: tuple[ClassifiedPhoto, ...]) -> dict[str, bytes]:
             if isinstance(payload, bytes) and payload:
                 cache[file_id] = payload
     return cache
+
+
+def _photo_title(name: str) -> str:
+    title = re.sub(r"^\d+_", "", name)
+    return re.sub(r"\.(jpe?g|png|webp)$", "", title, flags=re.IGNORECASE)
 
 
 def _show_photo(photo: ClassifiedPhoto, thumbs: dict[str, bytes]) -> None:
@@ -287,7 +291,7 @@ def _render_photo_grid(situation: Situation, photos: tuple[ClassifiedPhoto, ...]
         for index, photo in enumerate(photos):
             with st.container(border=True, key=f"card_photo_{index}"):
                 _show_photo(photo, thumbs)
-                st.caption(photo.name)
+                st.caption(_photo_title(photo.name))
                 with st.container(horizontal=True):
                     st.button(
                         "선택됨" if photo.file_id in chosen else "선택",
